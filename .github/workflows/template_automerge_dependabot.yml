@@ -148,7 +148,21 @@ jobs:
           fi
 
           echo "Executing merge command with the options: '${MERGE_OPTIONS[*]}'"
-          gh pr merge "$PR_URL" "${MERGE_OPTIONS[@]}"
+          # When another PR merges into the base branch at the same moment (e.g. several
+          # Dependabot PRs opened together), GitHub rejects the merge with "Base branch was
+          # modified". Retry that error a few times; fail on any other error.
+          for attempt in 1 2 3 4; do
+            if output=$(gh pr merge "$PR_URL" "${MERGE_OPTIONS[@]}" 2>&1); then
+              [ -n "$output" ] && echo "$output"
+              exit 0
+            fi
+            echo "$output"
+            if [ "$attempt" -eq 4 ] || ! grep -q 'Base branch was modified' <<< "$output"; then
+              exit 1
+            fi
+            echo "Base branch was modified, retrying in $((attempt * 10))s (attempt $attempt of 4)"
+            sleep $((attempt * 10))
+          done
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GITHUB_TOKEN: ${{ steps.get_token.outputs.token }}
