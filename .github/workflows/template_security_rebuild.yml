@@ -1,0 +1,81 @@
+name: Security Rebuild
+
+on:
+  workflow_call:
+    inputs:
+      image:
+        description: 'Image the release tags are published as, without tag.'
+        required: false
+        type: string
+        default: 'europe-docker.pkg.dev/staffbase-artifacts/images/sb-images/${{ github.event.repository.name }}'
+      dockerfile:
+        description: 'Dockerfile whose last FROM is the base image.'
+        required: false
+        type: string
+        default: 'Dockerfile'
+    secrets:
+      client-id:
+        required: true
+      private-key:
+        required: true
+
+jobs:
+  check_base:
+    name: Check Base Image
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      changed: ${{ steps.check.outputs.changed }}
+      tag: ${{ steps.check.outputs.tag }}
+      sha: ${{ steps.check.outputs.sha }}
+    steps:
+      - name: Setup Artifact Registry
+        uses: Staffbase/setup-artifact-registry-action@4e433ad228e04a5c9a9a3f9a59de9c4e2e7148e1 # v1.0.0
+
+      # The commit this reusable workflow was loaded from, so script and workflow always match.
+      - name: Checkout security rebuild script
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: gha-workflows
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Compare prod image with its current base
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ${{ inputs.image }}
+          DOCKERFILE: ${{ inputs.dockerfile }}
+        run: gha-workflows/.github/scripts/security-rebuild-check.sh "$IMAGE" "$DOCKERFILE"
+
+  tag:
+    name: Tag Rebuild
+    needs: check_base
+    if: needs.check_base.outputs.changed == 'true'
+    runs-on: ubuntu-slim
+    permissions: {}
+    steps:
+      # A tag pushed with GITHUB_TOKEN would not trigger the caller's tag build.
+      - name: Get App Token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app
+        with:
+          client-id: ${{ secrets.client-id }}
+          private-key: ${{ secrets.private-key }}
+          permission-contents: write
+          # A tag on an older commit whose workflow files differ from main counts as a workflow change.
+          permission-workflows: write
+
+      # A tag, not a release, so template_release_version keeps counting feature releases only.
+      - name: Tag the prod commit again
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          TAG: ${{ needs.check_base.outputs.tag }}
+          SHA: ${{ needs.check_base.outputs.sha }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$SHA" > /dev/null
+          echo "Tagged $TAG on \`$SHA\`." >> "$GITHUB_STEP_SUMMARY"

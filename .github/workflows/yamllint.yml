@@ -15,3 +15,17 @@ jobs:
       checks: write
     with:
       target-path: '.github/workflows'
+
+  shellcheck:
+    # shellcheck is preinstalled on ubuntu-26.04, not on ubuntu-slim.
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+
+      - name: Shellcheck
+        run: git ls-files -z '*.sh' | xargs -0 -r shellcheck
