@@ -1,4 +1,4 @@
-name: YAMLlint
+name: Lint
 
 on:
   push:

@@ -34,7 +34,7 @@ This repository is public. Do not reference internal tickets, Jira/Confluence li
 
 ### Template naming
 
-Reusable workflow files are prefixed `template_` (e.g., `template_gitops.yml`). Internal-only workflows (yamllint, release-drafter, CLA, versions) have no prefix.
+Reusable workflow files are prefixed `template_` (e.g., `template_gitops.yml`). Internal-only workflows (lint, release-drafter, CLA, versions) have no prefix.
 
 ### Self-referencing
 
