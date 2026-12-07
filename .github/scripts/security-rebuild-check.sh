@@ -23,12 +23,18 @@ prod=$(docker buildx imagetools inspect "$image:${current#v}" --format '{{json .
   || { echo "::error::$image:${current#v} is not published. Fix its build or delete tag $current."; exit 1; }
 
 base=$(gh api "repos/$repo/contents/$dockerfile?ref=$sha" -H "Accept: application/vnd.github.raw" \
-  | awk '/^FROM /{ref=$2} END{print ref}')
+  | awk 'toupper($1) == "FROM" {i = 2; while ($i ~ /^--/) i++; ref = $i} END{print ref}')
 
 # The OCI base.digest label is inherited from Chainguard, so compare the base layers instead.
+# .Image is one config for a single-platform image and a map keyed by platform for a multi-arch one.
 changed=$(docker buildx imagetools inspect "$base" --format '{{json .Image}}' | jq --argjson prod "$prod" '
-  ((.[$prod.os + "/" + $prod.architecture] // .).rootfs.diff_ids // error("no base layers")) as $b
-  | $prod.rootfs.diff_ids[:($b | length)] != $b')
+  def configs: if has("rootfs") then {([.os, .architecture, .variant // empty] | join("/")): .} else . end;
+  configs as $base
+  | [$prod | configs | to_entries[]
+      | (($base[.key] // $base[.key | split("/")[:2] | join("/")]).rootfs.diff_ids
+          // error("no base layers for \(.key)")) as $b
+      | .value.rootfs.diff_ids[:($b | length)] != $b]
+  | any')
 
 next="$release-r$((epoch + 1))"
 printf 'tag=%s\nsha=%s\nchanged=%s\n' "$next" "$sha" "$changed" >> "$output"

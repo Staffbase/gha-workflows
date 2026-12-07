@@ -697,7 +697,7 @@ jobs:
 <details>
 <summary>The action re-releases prod when the Chainguard base image of the last release changed.</summary>
 
-The `Dockerfile` pins the base tag without a digest, so every build pulls the latest base. The workflow compares the base layers of the image running the last `v*` release with the current base. When they differ, it tags the release commit again as `<release>-r<N>`, like Chainguard's epochs. The tag build deploys it, so the prod Flux ImagePolicy must accept `-rN` tags. Release tags must start with `v` (for example `v2026.47.1`), as ADR0004 Service Versioning requires.
+The `Dockerfile` pins the base tag without a digest, so every build pulls the latest base. The workflow compares the base layers of the image running the last `v*` release with the current base. When they differ, it tags the release commit again as `<release>-r<N>`, like Chainguard's epochs. The tag build deploys it, so the prod Flux ImagePolicy must accept `-rN` tags. The tag build must set `docker-disable-retagging: 'true'` in [GitOps](#gitops), already at the release commit, or it retags the old image instead of building on the new base. Release tags must start with `v` (for example `v2026.47.1`), as ADR0004 Service Versioning requires.
 
 ```yml
 name: Security Rebuild
