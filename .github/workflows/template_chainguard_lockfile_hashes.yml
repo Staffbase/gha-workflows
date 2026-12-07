@@ -52,7 +52,7 @@ jobs:
 
       - name: Setup Artifact Registry
         id: gar
-        uses: Staffbase/gha-workflows/actions/setup-artifact-registry@e34b2accb1b680216761fee50c88cf606c9da66a # v20.3.0
+        uses: Staffbase/gha-workflows/actions/setup-artifact-registry@a271df8f463275a954a6e73cf3570cb4e2a874a2 # v20.5.0
         with:
           configure: ''
           service-account: ${{ inputs.service-account }}
