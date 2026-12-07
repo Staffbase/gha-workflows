@@ -36,7 +36,7 @@ jobs:
 
       - name: Compare prod image with its current base
         id: check
-        uses: Staffbase/security-rebuild-action@61ab019ffba8c4ea169b55878198d7e78e7d282f # unreleased
+        uses: Staffbase/security-rebuild-action@6535776e549ea50c8039e024b5dc2296ed0e849b # v0.0.1
         with:
           image: ${{ inputs.image }}
           dockerfile: ${{ inputs.dockerfile }}
