@@ -4,10 +4,10 @@ on:
   workflow_call:
     inputs:
       image:
-        description: 'Image the release tags are published as, without tag.'
+        description: 'Image the release tags are published as, without tag. Empty means europe-docker.pkg.dev/staffbase-artifacts/images/sb-images/<repository name>.'
         required: false
         type: string
-        default: 'europe-docker.pkg.dev/staffbase-artifacts/images/sb-images/${{ github.event.repository.name }}'
+        default: ''
       dockerfile:
         description: 'Dockerfile whose last FROM is the base image.'
         required: false
@@ -34,23 +34,12 @@ jobs:
       - name: Setup Artifact Registry
         uses: Staffbase/setup-artifact-registry-action@4e433ad228e04a5c9a9a3f9a59de9c4e2e7148e1 # v1.0.0
 
-      # The commit this reusable workflow was loaded from, so script and workflow always match.
-      - name: Checkout security rebuild script
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          repository: ${{ job.workflow_repository }}
-          ref: ${{ job.workflow_sha }}
-          path: gha-workflows
-          sparse-checkout: .github/scripts
-          persist-credentials: false
-
       - name: Compare prod image with its current base
         id: check
-        env:
-          GH_TOKEN: ${{ github.token }}
-          IMAGE: ${{ inputs.image }}
-          DOCKERFILE: ${{ inputs.dockerfile }}
-        run: gha-workflows/.github/scripts/security-rebuild-check.sh "$IMAGE" "$DOCKERFILE"
+        uses: Staffbase/security-rebuild-action@61ab019ffba8c4ea169b55878198d7e78e7d282f # unreleased
+        with:
+          image: ${{ inputs.image }}
+          dockerfile: ${{ inputs.dockerfile }}
 
   tag:
     name: Tag Rebuild

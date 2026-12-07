@@ -12,7 +12,7 @@ yamllint .github/workflows/
 git ls-files -z '*.sh' | xargs -0 -r shellcheck
 ```
 
-No build, test, or typecheck steps exist. Keep workflow logic beyond a few lines in `.github/scripts/*.sh`, checked out via `job.workflow_sha`, not inline.
+No build, test, or typecheck steps exist. Keep workflow logic beyond a few lines in its own action repository (like `gitops-github-action`), called from the template, not inline.
 
 ## Critical conventions
 
