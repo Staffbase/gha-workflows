@@ -30,7 +30,7 @@ uses: actions/checkout@v4
 
 ### Public repository
 
-This repository is public. Do not reference internal tickets, Jira/Confluence links, internal repos or internal docs in code, comments, README, commit messages, branch names or PR descriptions.
+This repository is public. Do not reference internal tickets, Jira/Confluence links, internal repos or internal docs in code, comments, README or commit messages. The ticket key in the branch name and a ticket link at the top of the PR description are fine.
 
 ### Template naming
 
