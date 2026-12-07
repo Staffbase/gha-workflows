@@ -7,9 +7,8 @@ Collection of reusable GitHub Actions workflows (`on: workflow_call`) consumed b
 ## Dev commands
 
 ```bash
-# Lint all workflow YAML and shell scripts (the only CI checks)
+# Lint all workflow YAML (the only CI check)
 yamllint .github/workflows/
-git ls-files -z '*.sh' | xargs -0 -r shellcheck
 ```
 
 No build, test, or typecheck steps exist. Keep workflow logic beyond a few lines in its own action repository (like `gitops-github-action`), called from the template, not inline.
@@ -34,7 +33,7 @@ This repository is public. Do not reference internal tickets, Jira/Confluence li
 
 ### Template naming
 
-Reusable workflow files are prefixed `template_` (e.g., `template_gitops.yml`). Internal-only workflows (lint, release-drafter, CLA, versions) have no prefix.
+Reusable workflow files are prefixed `template_` (e.g., `template_gitops.yml`). Internal-only workflows (yamllint, release-drafter, CLA, versions) have no prefix.
 
 ### Self-referencing
 
