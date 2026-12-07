@@ -692,6 +692,45 @@ jobs:
 
 </details>
 
+### Security Rebuild
+
+<details>
+<summary>The action re-releases prod when the Chainguard base image of the last release changed.</summary>
+
+The `Dockerfile` pins the base tag without a digest, so every build pulls the latest base. The workflow compares the base layers of the image running the last `v*` release with the current base. When they differ, it tags the release commit again as `<release>-r<N>`, like Chainguard's epochs. The tag build deploys it, so the prod Flux ImagePolicy must accept `-rN` tags. The tag build must set `docker-disable-retagging: 'true'` in [GitOps](#gitops), already at the release commit, or it retags the old image instead of building on the new base. Release tags must start with `v` (for example `v2026.47.1`), as ADR0004 Service Versioning requires.
+
+```yml
+name: Security Rebuild
+
+permissions: {}
+
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}
+
+jobs:
+  security-rebuild:
+    uses: Staffbase/gha-workflows/.github/workflows/template_security_rebuild.yml@dd390f98086421acec3b7e3eb5b2508c4072cfc2 # unreleased
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      # optional: image the release tags are published as, default: europe-docker.pkg.dev/staffbase-artifacts/images/sb-images/<repository_name>
+      image: europe-docker.pkg.dev/staffbase-artifacts/images/sb-images/<your-image>
+      # optional: Dockerfile whose last FROM is the base image, default: Dockerfile
+      dockerfile: docker/Dockerfile
+    secrets:
+      # GitHub App is required because a tag pushed with GITHUB_TOKEN does not trigger the tag build
+      client-id: ${{ vars.STAFFBASE_ACTIONS_CLIENT_ID }}
+      private-key: ${{ secrets.STAFFBASE_ACTIONS_PRIVATE_KEY }}
+```
+
+</details>
+
 ### Stale
 
 <details>
@@ -852,7 +891,7 @@ on: [push]
 jobs:
   build:
     # your job that builds and pushes the image to GAR
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     outputs:
       docker-tag: ${{ steps.build.outputs.docker-tag }}
     steps:

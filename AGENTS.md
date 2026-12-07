@@ -11,7 +11,7 @@ Collection of reusable GitHub Actions workflows (`on: workflow_call`) consumed b
 yamllint .github/workflows/
 ```
 
-No build, test, or typecheck steps exist.
+No build, test, or typecheck steps exist. Keep workflow logic beyond a few lines in its own action repository (like `gitops-github-action`), called from the template, not inline.
 
 ## Critical conventions
 
@@ -26,6 +26,10 @@ uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 # Wrong -- never use tag refs
 uses: actions/checkout@v4
 ```
+
+### Public repository
+
+This repository is public. Do not reference internal tickets, Jira/Confluence links, internal repos or internal docs in code, comments, README or commit messages. The ticket key in the branch name and a ticket link at the top of the PR description are fine.
 
 ### Template naming
 
@@ -51,7 +55,7 @@ env:
 ### Runner images
 
 - `ubuntu-slim` for lightweight jobs (default)
-- `ubuntu-24.04` when specific OS tools are needed
+- `ubuntu-26.04` when specific OS tools are needed
 
 ### Permissions
 
