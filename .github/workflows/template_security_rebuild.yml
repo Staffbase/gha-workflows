@@ -13,6 +13,16 @@ on:
         required: false
         type: string
         default: 'Dockerfile'
+      tag-prefix:
+        description: 'Empty: releases are published v* releases. Set (e.g. mobsf/): releases are tags <prefix><version>[-rN].'
+        required: false
+        type: string
+        default: ''
+      check:
+        description: 'What to compare with the newest release image: base, packages or source (see security-rebuild-action).'
+        required: false
+        type: string
+        default: 'base'
     secrets:
       client-id:
         required: true
@@ -34,12 +44,14 @@ jobs:
       - name: Setup Artifact Registry
         uses: Staffbase/setup-artifact-registry-action@4e433ad228e04a5c9a9a3f9a59de9c4e2e7148e1 # v1.0.0
 
-      - name: Compare prod image with its current base
+      - name: Compare prod image with what a build would produce
         id: check
-        uses: Staffbase/security-rebuild-action@6535776e549ea50c8039e024b5dc2296ed0e849b # v0.0.1
+        uses: Staffbase/security-rebuild-action@2643a17aa5c2c6d50ed551f1c87ce4258228ccf3 # unreleased, Staffbase/security-rebuild-action#2
         with:
           image: ${{ inputs.image }}
           dockerfile: ${{ inputs.dockerfile }}
+          tag-prefix: ${{ inputs.tag-prefix }}
+          check: ${{ inputs.check }}
 
   tag:
     name: Tag Rebuild
@@ -60,7 +72,7 @@ jobs:
           permission-workflows: write
 
       # A tag, not a release, so template_release_version keeps counting feature releases only.
-      - name: Tag the prod commit again
+      - name: Tag the next epoch
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           TAG: ${{ needs.check_base.outputs.tag }}
