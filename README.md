@@ -15,7 +15,7 @@ on: ...
 
 jobs:
   <action name>:
-    uses: Staffbase/gha-workflows/.github/workflows/template_*.yml@9c065e1c4854b7062984b8bbe102c6b195baa540 # v20.7.0
+    uses: Staffbase/gha-workflows/.github/workflows/template_*.yml@23420d862b79978148b1a5df28bd690c1bfa3fc3 # v20.8.0
     permissions: ... # see individual examples below
     with: ...
 ```
@@ -47,7 +47,7 @@ on:
 
 jobs:
   dependabot:
-    uses: Staffbase/gha-workflows/.github/workflows/template_automerge_dependabot.yml@9c065e1c4854b7062984b8bbe102c6b195baa540 # v20.7.0
+    uses: Staffbase/gha-workflows/.github/workflows/template_automerge_dependabot.yml@23420d862b79978148b1a5df28bd690c1bfa3fc3 # v20.8.0
     permissions: {}
     with:
       # optional: merge strategy (accepted values: rebase, merge, squash. default: squash)
@@ -86,7 +86,7 @@ on:
 
 jobs:
   autodev:
-    uses: Staffbase/gha-workflows/.github/workflows/template_autodev.yml@9c065e1c4854b7062984b8bbe102c6b195baa540 # v20.7.0
+    uses: Staffbase/gha-workflows/.github/workflows/template_autodev.yml@23420d862b79978148b1a5df28bd690c1bfa3fc3 # v20.8.0
     permissions:
       contents: read
     with:
@@ -146,7 +146,7 @@ on:
 
 jobs:
   update-hashes:
-    uses: Staffbase/gha-workflows/.github/workflows/template_chainguard_lockfile_hashes.yml@9c065e1c4854b7062984b8bbe102c6b195baa540 # v20.7.0
+    uses: Staffbase/gha-workflows/.github/workflows/template_chainguard_lockfile_hashes.yml@23420d862b79978148b1a5df28bd690c1bfa3fc3 # v20.8.0
     permissions:
       contents: read
       id-token: write
@@ -189,7 +189,7 @@ on:
 
 jobs:
   changeset-check:
-    uses: Staffbase/gha-workflows/.github/workflows/template_changeset_check.yml@9c065e1c4854b7062984b8bbe102c6b195baa540 # v20.7.0
+    uses: Staffbase/gha-workflows/.github/workflows/template_changeset_check.yml@23420d862b79978148b1a5df28bd690c1bfa3fc3 # v20.8.0
     permissions:
       contents: read
       pull-requests: write
@@ -218,7 +218,7 @@ on:
 
 jobs:
   changeset-release:
-    uses: Staffbase/gha-workflows/.github/workflows/template_changeset_release.yml@9c065e1c4854b7062984b8bbe102c6b195baa540 # v20.7.0
+    uses: Staffbase/gha-workflows/.github/workflows/template_changeset_release.yml@23420d862b79978148b1a5df28bd690c1bfa3fc3 # v20.8.0
     permissions:
       contents: read
       id-token: write
@@ -265,7 +265,7 @@ on:
 
 jobs:
   flaky-tests:
-    uses: Staffbase/gha-workflows/.github/workflows/template_flaky_tests.yml@9c065e1c4854b7062984b8bbe102c6b195baa540 # v20.7.0
+    uses: Staffbase/gha-workflows/.github/workflows/template_flaky_tests.yml@23420d862b79978148b1a5df28bd690c1bfa3fc3 # v20.8.0
     permissions:
       checks: read
       contents: read
@@ -323,7 +323,7 @@ on: [push]
 
 jobs:
   gitops:
-    uses: Staffbase/gha-workflows/.github/workflows/template_gitops.yml@9c065e1c4854b7062984b8bbe102c6b195baa540 # v20.7.0
+    uses: Staffbase/gha-workflows/.github/workflows/template_gitops.yml@23420d862b79978148b1a5df28bd690c1bfa3fc3 # v20.8.0
     permissions:
       contents: read
       deployments: write
@@ -441,7 +441,7 @@ on:
 
 jobs:
   jira_annotate:
-    uses: Staffbase/gha-workflows/.github/workflows/template_jira_tagging.yml@9c065e1c4854b7062984b8bbe102c6b195baa540 # v20.7.0
+    uses: Staffbase/gha-workflows/.github/workflows/template_jira_tagging.yml@23420d862b79978148b1a5df28bd690c1bfa3fc3 # v20.8.0
     permissions:
       contents: read
     with:
@@ -479,7 +479,7 @@ on:
 
 jobs:
   ld_code_references:
-    uses: Staffbase/gha-workflows/.github/workflows/template_launchdarkly_code_references.yml@9c065e1c4854b7062984b8bbe102c6b195baa540 # v20.7.0
+    uses: Staffbase/gha-workflows/.github/workflows/template_launchdarkly_code_references.yml@23420d862b79978148b1a5df28bd690c1bfa3fc3 # v20.8.0
     permissions:
       contents: read
     with:
@@ -508,7 +508,7 @@ on:
 
 jobs:
   block:
-    uses: Staffbase/gha-workflows/.github/workflows/template_merge_block.yml@9c065e1c4854b7062984b8bbe102c6b195baa540 # v20.7.0
+    uses: Staffbase/gha-workflows/.github/workflows/template_merge_block.yml@23420d862b79978148b1a5df28bd690c1bfa3fc3 # v20.8.0
     permissions:
       pull-requests: write
     with:
@@ -545,7 +545,7 @@ concurrency:
 
 jobs:
   release_guard:
-    uses: Staffbase/gha-workflows/.github/workflows/template_release_guard.yml@9c065e1c4854b7062984b8bbe102c6b195baa540 # v20.7.0
+    uses: Staffbase/gha-workflows/.github/workflows/template_release_guard.yml@23420d862b79978148b1a5df28bd690c1bfa3fc3 # v20.8.0
     permissions:
       contents: read
     with:
@@ -555,14 +555,14 @@ jobs:
   version:
     needs: release_guard
     if: needs.release_guard.outputs.publish == 'true'
-    uses: Staffbase/gha-workflows/.github/workflows/template_release_version.yml@9c065e1c4854b7062984b8bbe102c6b195baa540 # v20.7.0
+    uses: Staffbase/gha-workflows/.github/workflows/template_release_version.yml@23420d862b79978148b1a5df28bd690c1bfa3fc3 # v20.8.0
     permissions:
       contents: read
 
   release:
     needs: [release_guard, version]
     if: needs.release_guard.outputs.publish == 'true'
-    uses: Staffbase/gha-workflows/.github/workflows/template_release_drafter.yml@9c065e1c4854b7062984b8bbe102c6b195baa540 # v20.7.0
+    uses: Staffbase/gha-workflows/.github/workflows/template_release_drafter.yml@23420d862b79978148b1a5df28bd690c1bfa3fc3 # v20.8.0
     permissions:
       contents: write
       pull-requests: read
@@ -598,7 +598,7 @@ on:
 
 jobs:
   update_release_draft:
-    uses: Staffbase/gha-workflows/.github/workflows/template_release_drafter.yml@9c065e1c4854b7062984b8bbe102c6b195baa540 # v20.7.0
+    uses: Staffbase/gha-workflows/.github/workflows/template_release_drafter.yml@23420d862b79978148b1a5df28bd690c1bfa3fc3 # v20.8.0
     permissions:
       contents: write
       pull-requests: read
@@ -651,7 +651,7 @@ on:
 
 jobs:
   new_version:
-    uses: Staffbase/gha-workflows/.github/workflows/template_release_version.yml@9c065e1c4854b7062984b8bbe102c6b195baa540 # v20.7.0
+    uses: Staffbase/gha-workflows/.github/workflows/template_release_version.yml@23420d862b79978148b1a5df28bd690c1bfa3fc3 # v20.8.0
     permissions:
       contents: read
     with:
@@ -694,7 +694,7 @@ jobs:
   trufflehog:
     permissions:
       contents: read
-    uses: Staffbase/gha-workflows/.github/workflows/template_secret_scan.yml@9c065e1c4854b7062984b8bbe102c6b195baa540 # v20.7.0
+    uses: Staffbase/gha-workflows/.github/workflows/template_secret_scan.yml@23420d862b79978148b1a5df28bd690c1bfa3fc3 # v20.8.0
 ```
 
 </details>
@@ -721,7 +721,7 @@ concurrency:
 
 jobs:
   security-rebuild:
-    uses: Staffbase/gha-workflows/.github/workflows/template_security_rebuild.yml@9c065e1c4854b7062984b8bbe102c6b195baa540 # v20.7.0
+    uses: Staffbase/gha-workflows/.github/workflows/template_security_rebuild.yml@23420d862b79978148b1a5df28bd690c1bfa3fc3 # v20.8.0
     permissions:
       contents: read
       id-token: write
@@ -754,7 +754,7 @@ on:
 
 jobs:
   stale:
-    uses: Staffbase/gha-workflows/.github/workflows/template_stale.yml@9c065e1c4854b7062984b8bbe102c6b195baa540 # v20.7.0
+    uses: Staffbase/gha-workflows/.github/workflows/template_stale.yml@23420d862b79978148b1a5df28bd690c1bfa3fc3 # v20.8.0
     permissions:
       contents: write
       pull-requests: write
@@ -797,7 +797,7 @@ on:
 
 jobs:
   techdocs:
-    uses: Staffbase/gha-workflows/.github/workflows/template_techdocs_monorepo.yml@9c065e1c4854b7062984b8bbe102c6b195baa540 # v20.7.0
+    uses: Staffbase/gha-workflows/.github/workflows/template_techdocs_monorepo.yml@23420d862b79978148b1a5df28bd690c1bfa3fc3 # v20.8.0
     permissions:
       contents: read
     secrets:
@@ -830,7 +830,7 @@ on:
 
 jobs:
   techdocs:
-    uses: Staffbase/gha-workflows/.github/workflows/template_techdocs.yml@9c065e1c4854b7062984b8bbe102c6b195baa540 # v20.7.0
+    uses: Staffbase/gha-workflows/.github/workflows/template_techdocs.yml@23420d862b79978148b1a5df28bd690c1bfa3fc3 # v20.8.0
     permissions:
       contents: read
     with:
@@ -864,7 +864,7 @@ on: [pull_request]
 
 jobs:
   terraform:
-    uses: Staffbase/gha-workflows/.github/workflows/template_terraform_format.yml@9c065e1c4854b7062984b8bbe102c6b195baa540 # v20.7.0
+    uses: Staffbase/gha-workflows/.github/workflows/template_terraform_format.yml@23420d862b79978148b1a5df28bd690c1bfa3fc3 # v20.8.0
     permissions:
       contents: read
       pull-requests: write
@@ -906,7 +906,7 @@ jobs:
         run: echo "docker-tag=<your-tag>" >> "$GITHUB_OUTPUT"
   upwind-image-publish:
     needs: build
-    uses: Staffbase/gha-workflows/.github/workflows/template_vulnerability_management.yml@9c065e1c4854b7062984b8bbe102c6b195baa540 # v20.7.0
+    uses: Staffbase/gha-workflows/.github/workflows/template_vulnerability_management.yml@23420d862b79978148b1a5df28bd690c1bfa3fc3 # v20.8.0
     permissions:
       contents: read
       id-token: write
@@ -945,7 +945,7 @@ on:
 
 jobs:
   yamllint:
-    uses: Staffbase/gha-workflows/.github/workflows/template_yaml.yml@9c065e1c4854b7062984b8bbe102c6b195baa540 # v20.7.0
+    uses: Staffbase/gha-workflows/.github/workflows/template_yaml.yml@23420d862b79978148b1a5df28bd690c1bfa3fc3 # v20.8.0
     permissions:
       contents: read
       checks: write
