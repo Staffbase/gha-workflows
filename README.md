@@ -727,6 +727,8 @@ jobs:
       tag-prefix: <image-folder>/
       # optional: base, packages or source, default: base
       check: packages
+      # optional: with check source and tag-prefix, Dockerfile ARG holding the upstream version, default: none
+      version-arg: <UPSTREAM_VERSION_ARG>
     secrets:
       # GitHub App is required because a tag pushed with GITHUB_TOKEN does not trigger the tag build
       client-id: ${{ vars.STAFFBASE_ACTIONS_CLIENT_ID }}

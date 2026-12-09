@@ -23,6 +23,11 @@ on:
         required: false
         type: string
         default: 'base'
+      version-arg:
+        description: 'Source check with tag-prefix only: Dockerfile ARG holding the upstream version; a new value is released without epoch.'
+        required: false
+        type: string
+        default: ''
     secrets:
       client-id:
         required: true
@@ -46,12 +51,13 @@ jobs:
 
       - name: Compare prod image with what a build would produce
         id: check
-        uses: Staffbase/security-rebuild-action@2643a17aa5c2c6d50ed551f1c87ce4258228ccf3 # unreleased, Staffbase/security-rebuild-action#2
+        uses: Xaa5c2c6d50ed551f1c87ce4258228ccf3 # unreleased, Staffbase/security-rebuild-action#2
         with:
           image: ${{ inputs.image }}
           dockerfile: ${{ inputs.dockerfile }}
           tag-prefix: ${{ inputs.tag-prefix }}
           check: ${{ inputs.check }}
+          version-arg: ${{ inputs.version-arg }}
 
   tag:
     name: Tag Rebuild
