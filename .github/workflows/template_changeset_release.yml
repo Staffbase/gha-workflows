@@ -21,6 +21,14 @@ on:
       node-registry-scope:
         required: false
         type: string
+      gar-registry:
+        description: 'Google Artifact Registry npm endpoint to authenticate against. Keyed to the project prefix so the token also reaches /npm-upstream/ tarball URLs. Both gar-registry and service-account must be set to enable Artifact Registry authentication.'
+        required: false
+        type: string
+      service-account:
+        description: 'Google Cloud service account to impersonate via Workload Identity Federation. Read access to Artifact Registry is enough. Both gar-registry and service-account must be set to enable Artifact Registry authentication.'
+        required: false
+        type: string
     secrets:
       client_id:
         required: true
@@ -35,6 +43,7 @@ jobs:
     runs-on: ubuntu-slim
     permissions:
       contents: read
+      id-token: write
     steps:
       - name: Get App Token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -58,6 +67,16 @@ jobs:
           cache: 'pnpm'
           registry-url: ${{ inputs.node-registry }}
           scope: ${{ inputs.node-registry-scope }}
+
+      # Runs after setup-node so setup-artifact-registry-action preserves NPM_CONFIG_USERCONFIG
+      # (publish registry auth) and appends the Artifact Registry token to it.
+      - name: Authenticate to Artifact Registry
+        if: inputs.gar-registry != '' && inputs.service-account != ''
+        uses: Staffbase/setup-artifact-registry-action@4e433ad228e04a5c9a9a3f9a59de9c4e2e7148e1 # v1.0.0
+        with:
+          configure: npm
+          npm-registry: ${{ inputs.gar-registry }}
+          service-account: ${{ inputs.service-account }}
 
       - name: Install Dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts

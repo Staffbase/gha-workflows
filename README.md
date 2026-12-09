@@ -204,6 +204,8 @@ jobs:
 
 ⚠️ Make sure you have `@changesets/cli` installed as a dev-dependency in your project!
 
+When both `gar-registry` and `service-account` are set, this workflow authenticates to Google Artifact Registry via Workload Identity Federation so projects resolving npm packages from Artifact Registry can install dependencies while still publishing to `node-registry` using `npm-token`. If either input is omitted, Artifact Registry authentication is skipped. The calling job must grant `id-token: write` (missing it fails the run at the planning stage with `startup_failure`).
+
 ```yml
 name: Release Changesets
 
@@ -219,6 +221,7 @@ jobs:
     uses: Staffbase/gha-workflows/.github/workflows/template_changeset_release.yml@9c065e1c4854b7062984b8bbe102c6b195baa540 # v20.7.0
     permissions:
       contents: read
+      id-token: write
     with:
       # optional: The file containing the Node.js version to use, defaults to .nvmrc
       node-version-file: '.node-version'
@@ -230,6 +233,10 @@ jobs:
       node-registry: 'https://npm.pkg.github.com/'
       # optional: The scope to use for Node.js packages.
       node-registry-scope: '@staffbase'
+      # optional: Google Artifact Registry npm endpoint to authenticate against, keyed to the project prefix so /npm-upstream/ tarballs also authenticate (default: none, skips Artifact Registry auth when unset)
+      gar-registry: 'https://europe-npm.pkg.dev/<your-project>/'
+      # optional: Google Cloud service account to impersonate for Artifact Registry (default: none, skips Artifact Registry auth when unset)
+      service-account: '<your-service-account>@<your-project>.iam.gserviceaccount.com'
     secrets:
       # client id of the GitHub App for authentication
       client_id: ${{ <your-client-id> }}
