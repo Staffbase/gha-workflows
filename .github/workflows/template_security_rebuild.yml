@@ -13,6 +13,16 @@ on:
         required: false
         type: string
         default: 'Dockerfile'
+      tag-prefix:
+        description: 'Empty: releases are published v* releases. Set (e.g. mobsf/): releases are tags <prefix><version>[-N].'
+        required: false
+        type: string
+        default: ''
+      check-packages:
+        description: 'The base image layers are always compared. true also checks for apk upgrades, which finds packages installed in the Dockerfile (apk-based images only).'
+        required: false
+        type: boolean
+        default: false
     secrets:
       client-id:
         required: true
@@ -34,12 +44,14 @@ jobs:
       - name: Setup Artifact Registry
         uses: Staffbase/setup-artifact-registry-action@4e433ad228e04a5c9a9a3f9a59de9c4e2e7148e1 # v1.0.0
 
-      - name: Compare prod image with its current base
+      - name: Compare prod image with what a build would produce
         id: check
-        uses: Staffbase/security-rebuild-action@6535776e549ea50c8039e024b5dc2296ed0e849b # v0.0.1
+        uses: Staffbase/security-rebuild-action@d7fbf0433faf6dbfe978487e5a3a994309e324a1 # v0.1.0
         with:
           image: ${{ inputs.image }}
           dockerfile: ${{ inputs.dockerfile }}
+          tag-prefix: ${{ inputs.tag-prefix }}
+          check-packages: ${{ inputs.check-packages }}
 
   tag:
     name: Tag Rebuild
@@ -60,7 +72,7 @@ jobs:
           permission-workflows: write
 
       # A tag, not a release, so template_release_version keeps counting feature releases only.
-      - name: Tag the prod commit again
+      - name: Tag the next epoch
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           TAG: ${{ needs.check_base.outputs.tag }}
