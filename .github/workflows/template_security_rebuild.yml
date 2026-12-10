@@ -19,7 +19,7 @@ on:
         type: string
         default: ''
       check:
-        description: 'What to compare with the newest release image: base or packages (see security-rebuild-action).'
+        description: 'What to compare with the newest release image: base (only the base image) or packages (the base image and also packages installed in the Dockerfile; apk-based images only).'
         required: false
         type: string
         default: 'base'
@@ -46,7 +46,7 @@ jobs:
 
       - name: Compare prod image with what a build would produce
         id: check
-        uses: Staffbase/security-rebuild-action@5f53c7d9b33fb96d1f972d0cb5cb1ce4c9577563 # unreleased, Staffbase/security-rebuild-action#2
+        uses: Staffbase/security-rebuild-action@a0978ac7c1268efec3f6df061e390d7b107ac8b9 # unreleased, Staffbase/security-rebuild-action#2
         with:
           image: ${{ inputs.image }}
           dockerfile: ${{ inputs.dockerfile }}
