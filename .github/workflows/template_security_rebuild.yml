@@ -14,20 +14,15 @@ on:
         type: string
         default: 'Dockerfile'
       tag-prefix:
-        description: 'Empty: releases are published v* releases. Set (e.g. mobsf/): releases are tags <prefix><version>[-rN].'
+        description: 'Empty: releases are published v* releases. Set (e.g. mobsf/): releases are tags <prefix><version>[-N].'
         required: false
         type: string
         default: ''
       check:
-        description: 'What to compare with the newest release image: base, packages or source (see security-rebuild-action).'
+        description: 'What to compare with the newest release image: base or packages (see security-rebuild-action).'
         required: false
         type: string
         default: 'base'
-      version-arg:
-        description: 'Source check with tag-prefix only: Dockerfile ARG holding the upstream version; a new value is released without epoch.'
-        required: false
-        type: string
-        default: ''
     secrets:
       client-id:
         required: true
@@ -51,13 +46,12 @@ jobs:
 
       - name: Compare prod image with what a build would produce
         id: check
-        uses: Staffbase/security-rebuild-action@4030b867916b697f76b1f6935319410f010b2471 # unreleased, Staffbase/security-rebuild-action#2
+        uses: Staffbase/security-rebuild-action@5f53c7d9b33fb96d1f972d0cb5cb1ce4c9577563 # unreleased, Staffbase/security-rebuild-action#2
         with:
           image: ${{ inputs.image }}
           dockerfile: ${{ inputs.dockerfile }}
           tag-prefix: ${{ inputs.tag-prefix }}
           check: ${{ inputs.check }}
-          version-arg: ${{ inputs.version-arg }}
 
   tag:
     name: Tag Rebuild
