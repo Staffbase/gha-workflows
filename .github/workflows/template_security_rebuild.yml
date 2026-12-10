@@ -18,11 +18,11 @@ on:
         required: false
         type: string
         default: ''
-      check:
-        description: 'What to compare with the newest release image: base (only the base image) or packages (the base image and also packages installed in the Dockerfile; apk-based images only).'
+      check-packages:
+        description: 'The base image layers are always compared. true also checks for apk upgrades, which finds packages installed in the Dockerfile (apk-based images only).'
         required: false
-        type: string
-        default: 'base'
+        type: boolean
+        default: false
     secrets:
       client-id:
         required: true
@@ -46,12 +46,12 @@ jobs:
 
       - name: Compare prod image with what a build would produce
         id: check
-        uses: Staffbase/security-rebuild-action@0593b48bbb78c011b77417605f2082cf0501c8ad # unreleased, Staffbase/security-rebuild-action#2
+        uses: Staffbase/security-rebuild-action@879faabae804df6ed6beae378845051465e10be1 # unreleased, Staffbase/security-rebuild-action#2
         with:
           image: ${{ inputs.image }}
           dockerfile: ${{ inputs.dockerfile }}
           tag-prefix: ${{ inputs.tag-prefix }}
-          check: ${{ inputs.check }}
+          check-packages: ${{ inputs.check-packages }}
 
   tag:
     name: Tag Rebuild
