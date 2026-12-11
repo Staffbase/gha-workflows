@@ -460,6 +460,55 @@ jobs:
 
 </details>
 
+### Labels
+
+<details>
+<summary>The action bundles what reacts to pull request labels: AutoDev, the Dependabot auto-merge and a check for the version bump label.</summary>
+
+Every block is off unless its input is `true`, and the workflow fails when nothing is enabled. Each block decides by itself which events it acts on, so the caller passes all of them on. Without `client-id` and `private-key` the GitHub App is read from the `STAFFBASE_ACTIONS_CLIENT_ID` variable and the `STAFFBASE_ACTIONS_PRIVATE_KEY` secret, which needs `secrets: inherit`.
+
+`bump-label` fails a pull request that does not carry exactly one of the labels `major`, `minor` and `patch`. Its check is named `labels / bump label`.
+
+```yml
+name: Labels
+
+permissions: {}
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled, closed]
+  merge_group:
+  push:
+    branches:
+      - main
+
+jobs:
+  labels:
+    uses: Staffbase/gha-workflows/.github/workflows/template_labels.yml@7a9993c3ebcc73857f3fc05b03014be6f7407230 # v20.9.0
+    permissions:
+      contents: read
+    with:
+      # optional: merge pull requests that carry the dev label into the dev branch (default: false)
+      autodev: true
+      # optional: AutoDev updates a status comment on the pull request (default: false)
+      autodev-comments: true
+      # optional: approve and auto-merge Dependabot pull requests (default: false)
+      dependabot: true
+      # optional: types of version update Dependabot may merge (default: patch,minor)
+      dependabot-update-types: patch
+      # optional: merge Dependabot pull requests with admin rights instead of waiting for auto-merge (default: false)
+      dependabot-force: true
+      # optional: fail a pull request without exactly one of the labels major, minor, patch (default: false)
+      bump-label: true
+    secrets:
+      # optional: client id of the GitHub App for authentication
+      client-id: ${{ <your-client-id> }}
+      # optional: private key of the GitHub App
+      private-key: ${{ <your-private-key> }}
+```
+
+</details>
+
 ### LaunchDarkly Code References
 
 <details>
