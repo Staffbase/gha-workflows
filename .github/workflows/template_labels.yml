@@ -1,0 +1,111 @@
+name: Labels
+
+on:
+  workflow_call:
+    inputs:
+      autodev:
+        description: 'Merge pull requests that carry the dev label into the dev branch.'
+        required: false
+        type: boolean
+        default: false
+      autodev-comments:
+        description: 'AutoDev: update a status comment on the pull request.'
+        required: false
+        type: boolean
+        default: false
+      dependabot:
+        description: 'Approve and auto-merge Dependabot pull requests.'
+        required: false
+        type: boolean
+        default: false
+      dependabot-update-types:
+        description: 'Dependabot: types of version update to merge (minor, major, patch).'
+        required: false
+        type: string
+        default: 'patch,minor'
+      dependabot-force:
+        description: 'Dependabot: merge with admin rights instead of waiting for auto-merge.'
+        required: false
+        type: boolean
+        default: false
+      bump-label:
+        description: 'Fail a pull request that does not carry exactly one of the labels major, minor, patch.'
+        required: false
+        type: boolean
+        default: false
+    secrets:
+      client-id:
+        description: 'Client ID of the GitHub App. Empty uses the STAFFBASE_ACTIONS_CLIENT_ID variable.'
+        required: false
+      private-key:
+        description: 'Private key of the GitHub App. Empty uses the STAFFBASE_ACTIONS_PRIVATE_KEY secret, which needs secrets: inherit.'
+        required: false
+
+jobs:
+  # A caller that turns nothing on has most likely lost its inputs. Fail instead of doing nothing.
+  nothing-enabled:
+    name: nothing enabled
+    if: ${{ !inputs.autodev && !inputs.dependabot && !inputs.bump-label }}
+    runs-on: ubuntu-slim
+    permissions: {}
+
+    steps:
+      - name: Fail
+        run: |
+          echo "::error::No block enabled: set autodev, dependabot or bump-label."
+          exit 1
+
+  # The template decides by itself which events it acts on: a push, the dev label, a closed pull request.
+  autodev:
+    name: autodev
+    if: inputs.autodev
+    permissions:
+      contents: read
+    uses: ./.github/workflows/template_autodev.yml
+    with:
+      labels: true
+      comments: ${{ inputs.autodev-comments }}
+    secrets:
+      client_id: ${{ secrets.client-id || vars.STAFFBASE_ACTIONS_CLIENT_ID }}
+      private_key: ${{ secrets.private-key || secrets.STAFFBASE_ACTIONS_PRIVATE_KEY }}
+
+  # Not on label events: a label click must not approve again.
+  dependabot:
+    name: dependabot
+    if: >-
+      inputs.dependabot &&
+      github.event_name == 'pull_request' &&
+      contains(fromJSON('["opened", "reopened", "synchronize"]'), github.event.action)
+    permissions: {}
+    uses: ./.github/workflows/template_automerge_dependabot.yml
+    with:
+      update-types: ${{ inputs.dependabot-update-types }}
+      force: ${{ inputs.dependabot-force }}
+    secrets:
+      client_id: ${{ secrets.client-id || vars.STAFFBASE_ACTIONS_CLIENT_ID }}
+      private_key: ${{ secrets.private-key || secrets.STAFFBASE_ACTIONS_PRIVATE_KEY }}
+
+  # The labels decide the next version of the client libraries, so a pull request must name one.
+  # Runs on every pull request event that can change the labels or the head commit, because a
+  # required check is evaluated per commit. A merge queue checks the merge group: the labels were
+  # checked on the pull request, so the job passes there. A Dependabot pull request is a patch.
+  bump-label:
+    name: bump label
+    if: >-
+      inputs.bump-label &&
+      (github.event_name == 'merge_group' ||
+       (github.event_name == 'pull_request' && github.event.action != 'closed'))
+    runs-on: ubuntu-slim
+    permissions: {}
+
+    steps:
+      - name: Check Labels
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
+        env:
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          count=$(jq '[.[] | select(. == "major" or . == "minor" or . == "patch")] | length' <<< "$LABELS")
+          if [ "$count" -ne 1 ]; then
+            echo "::error::Set exactly one of the labels major, minor, patch on this pull request (found ${count})."
+            exit 1
+          fi
