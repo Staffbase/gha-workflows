@@ -1,0 +1,88 @@
+name: Tool Runner
+
+on:
+  workflow_call:
+    inputs:
+      run:
+        description: 'Command the job runs, in working-directory.'
+        required: true
+        type: string
+      tools:
+        description: 'Tools to install, separated by commas: mise, go, node, pnpm, bun, java, gradle. A tool takes its version from the repository (go.mod, .nvmrc, packageManager, ...) or from <tool>@<version>.'
+        required: false
+        type: string
+        default: ''
+      prepare:
+        description: 'Command that runs in the repository root after the tools are installed and before run.'
+        required: false
+        type: string
+        default: ''
+      working-directory:
+        description: 'Directory run is executed in, relative to the repository root.'
+        required: false
+        type: string
+        default: '.'
+      env:
+        description: 'Environment variables for prepare and run, one NAME=value per line.'
+        required: false
+        type: string
+        default: ''
+      runs-on:
+        required: false
+        type: string
+        default: 'ubuntu-26.04'
+      timeout-minutes:
+        required: false
+        type: number
+        default: 15
+      artifact-registry:
+        description: 'Give the job read access to Google Artifact Registry and hand the token to npm and Gradle. The calling job must grant id-token: write.'
+        required: false
+        type: boolean
+        default: true
+    secrets:
+      goproxy:
+        required: false
+
+jobs:
+  run:
+    name: Run
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+
+      # TODO: pin to the first release of Staffbase/workflow-actions. The SHA below is a placeholder.
+      - name: Setup Tools
+        uses: Staffbase/workflow-actions/setup@0000000000000000000000000000000000000000 # v0.0.0
+        with:
+          tools: ${{ inputs.tools }}
+          working-directory: ${{ inputs.working-directory }}
+          artifact-registry: ${{ inputs.artifact-registry }}
+          goproxy: ${{ secrets.goproxy }}
+          gonosumdb: ${{ vars.GONOSUMDB }}
+
+      - name: Set Environment
+        if: inputs.env != ''
+        env:
+          JOB_ENV: ${{ inputs.env }}
+        run: printf '%s\n' "$JOB_ENV" >> "$GITHUB_ENV"
+
+      - name: Prepare
+        if: inputs.prepare != ''
+        env:
+          COMMAND: ${{ inputs.prepare }}
+        run: bash -eo pipefail -c "$COMMAND"
+
+      - name: Run
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          COMMAND: ${{ inputs.run }}
+        run: bash -eo pipefail -c "$COMMAND"
