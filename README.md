@@ -248,6 +248,110 @@ jobs:
 
 </details>
 
+### Client Build
+
+<details>
+<summary>The action regenerates, builds and publishes API clients generated from OpenAPI/AsyncAPI specs.</summary>
+
+One call builds one client, so a repository with several clients calls the template as a matrix. The workflow knows no language and derives no version: the project gives the commands, and for a release the version.
+
+A build runs in this order:
+
+1. Tools: the mise configuration of the repository, then `prepare-command`.
+2. `check-command` tells whether the client is up to date. Exit 0 skips the regeneration; any other status runs `gen-command`. Without a `check-command` the client is regenerated every time.
+3. With `generated-paths`, what `gen-command` changed there is committed and pushed to the branch. That is for generated sources that live in the repository. A release commits nothing, and a protected branch takes no push: there the sources have to match already, or the build fails.
+4. `build-command`.
+5. `publish-command`, with the publisher identity of Artifact Registry. The commands before it only hold the read-only identity.
+6. A release is tagged `<tag-prefix><version>`.
+
+| Build | `version` | Version of the client | Tag |
+| ----- | --------- | --------------------- | --- |
+| pull request with the `dev-label`, or a push to a branch | empty | the commit SHA, read after the regeneration | none |
+| release | set by the caller | the input | `client/<name>/v<version>` |
+
+The commands see `VERSION`, `SHA` and `RELEASE` (`true` or `false`). A registry that takes no bare SHA as a version is the business of the publish command, as is a version that is already published when a run is repeated. A client whose directory does not exist is skipped, so one matrix can serve repositories with different clients. See [client-build-action](https://github.com/Staffbase/client-build-action) for details.
+
+`fail-on-error` decides what a failing client does to the calling workflow. With `true`, the default, the workflow fails and jobs that need the client job do not run. With `false` the workflow goes on, for example to deploy the service; the client job still shows as failed and the job summary and a warning name the step that failed. `strategy.fail-fast` of the calling matrix is a separate switch: `false` keeps a failing client from cancelling the builds of the other clients.
+
+The calling job needs `contents: write` for the release tag and the regeneration commit, and `id-token: write` for Artifact Registry.
+
+```yml
+name: Clients
+
+permissions: {}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release the clients at this version, for example 1.6.0. Empty builds the ref.'
+        required: false
+        type: string
+  pull_request:
+    types: [labeled, synchronize]
+  push:
+    branches: [main]
+
+jobs:
+  client:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: go
+            gen-command: go generate ./...
+            generated-paths: client/go/*.gen.go
+            build-command: go build ./... && go test ./...
+          - name: typescript
+            check-command: pnpm run generate:check
+            gen-command: pnpm run generate
+            build-command: pnpm run build
+            publish-command: pnpm publish --no-git-checks
+    uses: Staffbase/gha-workflows/.github/workflows/template_client_build.yml@7a9993c3ebcc73857f3fc05b03014be6f7407230 # unreleased
+    permissions:
+      contents: write
+      id-token: write
+    with:
+      # name of the client, part of the default working directory and of the release tag
+      name: ${{ matrix.name }}
+      # command that builds and tests the client
+      build-command: ${{ matrix.build-command }}
+      # optional: directory of the client, default: client/<name>
+      working-directory: clients/${{ matrix.name }}
+      # optional: install the tools of the repository's mise configuration, default: true
+      mise: false
+      # optional: command that sets up what mise does not, default: none
+      prepare-command: pnpm install --frozen-lockfile --ignore-scripts
+      # optional: command that tells whether the client is up to date, default: none, always regenerate
+      check-command: ${{ matrix.check-command }}
+      # optional: command that regenerates the client, default: none
+      gen-command: ${{ matrix.gen-command }}
+      # optional: git pathspecs of committed generated sources, default: none, nothing is committed
+      generated-paths: ${{ matrix.generated-paths }}
+      # optional: command that publishes the client, default: none, nothing is published
+      publish-command: ${{ matrix.publish-command }}
+      # optional: version of a release, default: none, the commit SHA
+      version: ${{ inputs.version }}
+      # optional: prefix of the release tag, default: client/<name>/v
+      tag-prefix: sdk/${{ matrix.name }}/v
+      # optional: fail the workflow when the client fails, default: true
+      fail-on-error: false
+      # optional: pull request label that asks for a build, default: clients
+      dev-label: client-build
+      # optional: service account that reads Artifact Registry, default: github-artifact-reader@global-iam-436113.iam.gserviceaccount.com
+      service-account: github-artifact-reader@global-iam-436113.iam.gserviceaccount.com
+      # optional: GONOSUMDB for commands that resolve Go modules, default: none
+      gonosumdb: github.com/<your-org>/*
+    secrets:
+      # optional: GitHub App, so a regeneration commit pushed to a branch triggers CI
+      client-id: ${{ <your-client-id> }}
+      private-key: ${{ <your-private-key> }}
+      # optional: GOPROXY for commands that resolve Go modules
+      goproxy: ${{ <your-goproxy> }}
+```
+
+</details>
+
 ### Find Flaky Tests
 
 <details>

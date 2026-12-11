@@ -1,0 +1,143 @@
+name: Client Build
+
+on:
+  workflow_call:
+    inputs:
+      name:
+        description: 'Name of the client, for example go. Part of the default working directory and of the release tag.'
+        required: true
+        type: string
+      build-command:
+        description: 'Command that builds and tests the client, run in the working directory. VERSION, SHA and RELEASE are set.'
+        required: true
+        type: string
+      working-directory:
+        description: 'Directory of the client. Empty means client/<name>. A directory that does not exist builds nothing.'
+        required: false
+        type: string
+        default: ''
+      mise:
+        description: 'true installs the tools pinned in the mise configuration of the repository.'
+        required: false
+        type: boolean
+        default: true
+      prepare-command:
+        description: 'Command that sets up what mise does not, run in the repository root before anything else.'
+        required: false
+        type: string
+        default: ''
+      check-command:
+        description: 'Command that tells whether the client is up to date: exit 0 means it is and nothing is regenerated, any other status runs gen-command. Empty regenerates every time.'
+        required: false
+        type: string
+        default: ''
+      gen-command:
+        description: 'Command that regenerates the client from the API specs, run in the working directory. Empty regenerates nothing.'
+        required: false
+        type: string
+        default: ''
+      generated-paths:
+        description: 'Whitespace-separated git pathspecs, from the repository root, of the generated sources that are committed. What gen-command changed there is committed and pushed to the branch. Empty commits nothing.'
+        required: false
+        type: string
+        default: ''
+      publish-command:
+        description: 'Command that publishes the client, run in the working directory with the publisher identity. VERSION, SHA and RELEASE are set. Empty publishes nothing.'
+        required: false
+        type: string
+        default: ''
+      version:
+        description: 'Version of a release, for example 1.4.0: the client is published under it and the commit is tagged. Empty is any other build: its version is the commit SHA and nothing is tagged.'
+        required: false
+        type: string
+        default: ''
+      tag-prefix:
+        description: 'Prefix of the release tag. Empty means client/<name>/v.'
+        required: false
+        type: string
+        default: ''
+      fail-on-error:
+        description: 'true fails the workflow when the client fails to build or publish, so jobs that need it do not run. false reports the failure in the job summary and as a warning, and lets the workflow go on.'
+        required: false
+        type: boolean
+        default: true
+      dev-label:
+        description: 'Pull request label that asks for a build. A pull request without it builds nothing.'
+        required: false
+        type: string
+        default: 'clients'
+      service-account:
+        description: 'Service account the check, gen and build commands impersonate to read from Artifact Registry. Publishing uses the publisher identity.'
+        required: false
+        type: string
+        default: 'github-artifact-reader@global-iam-436113.iam.gserviceaccount.com'
+      gonosumdb:
+        description: 'GONOSUMDB for commands that resolve Go modules.'
+        required: false
+        type: string
+        default: ''
+    secrets:
+      client-id:
+        required: false
+      private-key:
+        required: false
+      goproxy:
+        required: false
+
+jobs:
+  build:
+    name: Build Client
+    # A pull request builds only while it carries the dev label; every other event always runs.
+    if: >-
+      github.event_name != 'pull_request'
+      || (github.event.action == 'labeled' && github.event.label.name == inputs.dev-label)
+      || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, inputs.dev-label))
+    runs-on: ubuntu-26.04
+    # The caller decides whether a client that fails breaks its workflow. Either way the job
+    # itself shows as failed, and the action writes the summary and an annotation.
+    continue-on-error: ${{ !inputs.fail-on-error }}
+    # One lane per client and ref, never cancelled: a publish must not be killed midway.
+    concurrency:
+      group: client-build-${{ inputs.name }}-${{ github.head_ref || github.ref }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      USING_APP_CREDENTIALS: ${{ secrets.client-id != '' && secrets.private-key != '' }}
+      # A reusable workflow takes no environment from its caller, so these two have a name here.
+      GOPROXY: ${{ secrets.goproxy }}
+      GONOSUMDB: ${{ inputs.gonosumdb }}
+    steps:
+      - name: Get App Token
+        if: ${{ env.USING_APP_CREDENTIALS == 'true' }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: get_token
+        with:
+          client-id: ${{ secrets.client-id }}
+          private-key: ${{ secrets.private-key }}
+
+      # The branch itself, not the merge commit of a pull request: regenerated sources are
+      # committed on top of it and pushed back.
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          token: ${{ steps.get_token.outputs.token || github.token }}
+          ref: ${{ github.head_ref || github.ref }}
+
+      # TODO: pin to the first release of Staffbase/client-build-action. The SHA below is a placeholder.
+      - name: Build Client
+        uses: Staffbase/client-build-action@0000000000000000000000000000000000000000 # v0.0.0
+        with:
+          name: ${{ inputs.name }}
+          working-directory: ${{ inputs.working-directory }}
+          mise: ${{ inputs.mise }}
+          prepare-command: ${{ inputs.prepare-command }}
+          check-command: ${{ inputs.check-command }}
+          gen-command: ${{ inputs.gen-command }}
+          generated-paths: ${{ inputs.generated-paths }}
+          build-command: ${{ inputs.build-command }}
+          publish-command: ${{ inputs.publish-command }}
+          version: ${{ inputs.version }}
+          tag-prefix: ${{ inputs.tag-prefix }}
+          read-service-account: ${{ inputs.service-account }}
