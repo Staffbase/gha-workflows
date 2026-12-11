@@ -123,6 +123,94 @@ jobs:
 
 </details>
 
+### CD
+
+<details>
+<summary>The action can be used to deliver what a repository ships: the images of its services, the release draft, its client libraries, its TechDocs and the Jira annotation of a release.</summary>
+
+Every block is off unless its input is given, and the workflow fails when nothing is enabled. The event decides what a run delivers:
+
+| Event | Delivered |
+| --- | --- |
+| push to `dev` | images, tagged `dev-<timestamp>-<sha>` |
+| push to `main` | images, tagged `main-<timestamp>-<sha>`; the release draft; a `main` build of every client; TechDocs |
+| release published | the image of that commit, retagged with the version; the next version of every client; the Jira annotation |
+| schedule | the release draft, so its name follows the week |
+
+Anything else delivers nothing: a pull request, another branch, a tag that is not a service release. The template lints and tests nothing; let its job wait for the CI job with `needs`.
+
+The service block is on when a service names an `image`, or with `service: true`, which ships one image named after the repository from `./Dockerfile`. Each image is built with the build args `VERSION`, `REVISION` and `BRANCH`. A release retags the image built from the same commit on `main`, so production runs what stage ran; `retag: false` builds it again. The release draft needs `.github/release-drafter.yml`, and publishing it is what starts a release.
+
+Two version schemes, one per artifact:
+
+| Artifact | Version | Release tag |
+| --- | --- | --- |
+| Service image | by date, `YEAR.WEEK.COUNTER`, for example `2026.50.2` | `<tag-prefix>2026.50.2` |
+| Client library | semantic, for example `1.7.0`, never the version of the service | `client/<name>/v1.7.0` |
+
+All clients share one version. A release raises it by the highest of the labels `major`, `minor` and `patch` on the pull requests merged since the last client release, tags the commit of the service release, and adds a line with the client versions to the notes of the service release. Clients are released with `tag-prefix` empty or `v`. A `main` build is `0.0.0-main.<run>`. The Labels template builds the clients of a pull request and checks the labels.
+
+The calling job must grant the permissions below. The organization's secrets and variables (GitHub App, TechDocs storage, Jira) are read by name, which needs `secrets: inherit`.
+
+```yml
+name: CD
+
+permissions: {}
+
+on:
+  push:
+    branches:
+      - main
+      - dev
+  release:
+    types: [published]
+  schedule:
+    # every Monday and every new year, so the release draft carries the current week
+    - cron: '0 0 * * 1'
+    - cron: '0 0 1 1 *'
+
+jobs:
+  cd:
+    uses: Staffbase/gha-workflows/.github/workflows/template_cd.yml@7a9993c3ebcc73857f3fc05b03014be6f7407230 # v20.9.0
+    permissions:
+      contents: write
+      deployments: write
+      id-token: write
+      pull-requests: read
+    secrets: inherit
+    with:
+      # optional: services of the repository; one image per service that names an image, here with a Dockerfile of its own (default: none)
+      services: |
+        - name: api
+          path: services/api
+          image: shop-api
+        - name: worker
+          path: services/worker
+          image: shop-worker
+          dockerfile: build/worker.Dockerfile
+        - name: lib
+          path: lib
+      # optional: ship the service; true, false, or a map with retag, tag-prefix and multi-arch (default: on when a service names an image, with retag: true, tag-prefix: "", multi-arch: false)
+      service: |
+        retag: false
+        tag-prefix: v
+        multi-arch: true
+      # optional: client libraries, any of go, typescript, java; as a map a client can live outside client/<name> (default: none)
+      clients: |
+        go: api/client/go
+        typescript:
+      # optional: publish the TechDocs site from the main branch (default: false)
+      docs: true
+      # optional: annotate the Jira issues of a release (default: false)
+      jira: true
+      # optional: branch that is built for stage and that releases are drafted from (default: the default branch of the repository)
+      main-branch: master
+      # optional: branch that is built for dev (default: dev)
+      dev-branch: develop
+```
+
+</details>
+
 ### Chainguard Lockfile Hashes
 
 <details>
@@ -463,11 +551,13 @@ jobs:
 ### Labels
 
 <details>
-<summary>The action bundles what reacts to pull request labels: AutoDev, the Dependabot auto-merge and a check for the version bump label.</summary>
+<summary>The action bundles what reacts to pull request labels: AutoDev, the Dependabot auto-merge, a check for the version bump label and dev builds of the client libraries.</summary>
 
-Every block is off unless its input is `true`, and the workflow fails when nothing is enabled. Each block decides by itself which events it acts on, so the caller passes all of them on. Without `client-id` and `private-key` the GitHub App is read from the `STAFFBASE_ACTIONS_CLIENT_ID` variable and the `STAFFBASE_ACTIONS_PRIVATE_KEY` secret, which needs `secrets: inherit`.
+Every block is off unless its input is given, and the workflow fails when nothing is enabled. Each block decides by itself which events it acts on, so the caller passes all of them on. Without `client-id` and `private-key` the GitHub App is read from the `STAFFBASE_ACTIONS_CLIENT_ID` variable and the `STAFFBASE_ACTIONS_PRIVATE_KEY` secret, which needs `secrets: inherit`.
 
-`bump-label` fails a pull request that does not carry exactly one of the labels `major`, `minor` and `patch`. Its check is named `labels / bump label`.
+`bump-label` fails a pull request that does not carry exactly one of the labels `major`, `minor` and `patch`. Its check is named `labels / bump label`. It is on by itself when `clients` is given, because those labels decide the next version of the clients; `bump-label: false` turns it off.
+
+`clients` builds the listed client libraries for a pull request that carries the label `clients`, as `0.0.0-dev.<run>`, and again on every push while the label is on. It needs `contents: write` and `id-token: write`. The releases of the clients come from the CD template.
 
 ```yml
 name: Labels
@@ -486,7 +576,8 @@ jobs:
   labels:
     uses: Staffbase/gha-workflows/.github/workflows/template_labels.yml@7a9993c3ebcc73857f3fc05b03014be6f7407230 # v20.9.0
     permissions:
-      contents: read
+      contents: write
+      id-token: write
     with:
       # optional: merge pull requests that carry the dev label into the dev branch (default: false)
       autodev: true
@@ -498,13 +589,17 @@ jobs:
       dependabot-update-types: patch
       # optional: merge Dependabot pull requests with admin rights instead of waiting for auto-merge (default: false)
       dependabot-force: true
-      # optional: fail a pull request without exactly one of the labels major, minor, patch (default: false)
-      bump-label: true
+      # optional: client libraries a pull request with the label clients gets a dev build of, any of go, typescript, java, or a map of name to path (default: none)
+      clients: go, typescript
+      # optional: fail a pull request without exactly one of the labels major, minor, patch (default: true when clients is given, otherwise false)
+      bump-label: false
     secrets:
       # optional: client id of the GitHub App for authentication
       client-id: ${{ <your-client-id> }}
       # optional: private key of the GitHub App
       private-key: ${{ <your-private-key> }}
+      # optional: GOPROXY for the build of a Go client
+      goproxy: ${{ <your-goproxy> }}
 ```
 
 </details>
@@ -975,6 +1070,91 @@ jobs:
     secrets:
       # required: Upwind client secret, the workflow fails if it or the client id is empty
       upwind-client-secret: ${{ secrets.UPWIND_CLIENT_SECRET }}
+```
+
+</details>
+
+### Workflow
+
+<details>
+<summary>One workflow file for a repository that calls the CI, the CD and the Labels template.</summary>
+
+The triggers are the union of what the templates need, and the `if` of each job keeps it to its own events: a label click or a closed pull request starts no CI, a push to `dev` and a release deliver without running CI again, and a merge to `main` delivers only after CI passed. `services` is written once and shared through a YAML anchor. `secrets: inherit` hands the organization's secrets to the templates, so the file names none of them.
+
+```yml
+name: Workflow
+
+permissions: {}
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled, closed]
+  merge_group:
+  push:
+    branches:
+      - main
+      - dev
+  release:
+    types: [published]
+  schedule:
+    - cron: '0 0 * * 1'
+    - cron: '0 0 1 1 *'
+
+jobs:
+  ci:
+    # code events only: a pull request, the merge queue, a push to main
+    if: >-
+      github.event_name == 'merge_group' ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'pull_request' &&
+       !contains(fromJSON('["labeled", "unlabeled", "closed"]'), github.event.action))
+    uses: Staffbase/gha-workflows/.github/workflows/template_ci.yml@7a9993c3ebcc73857f3fc05b03014be6f7407230 # v20.9.0
+    permissions:
+      contents: read
+      id-token: write
+    secrets: inherit
+    with:
+      services: &services |
+        - name: api
+          path: services/api
+          image: shop-api
+        - name: worker
+          path: services/worker
+          image: shop-worker
+      tools: mise
+      lint: mise run lint
+      test: mise run test
+
+  cd:
+    needs: ci
+    # delivery events only; after a green CI, or without CI where it does not run
+    if: >-
+      !cancelled() && needs.ci.result != 'failure' &&
+      contains(fromJSON('["push", "release", "schedule"]'), github.event_name)
+    uses: Staffbase/gha-workflows/.github/workflows/template_cd.yml@7a9993c3ebcc73857f3fc05b03014be6f7407230 # v20.9.0
+    permissions:
+      contents: write
+      deployments: write
+      id-token: write
+      pull-requests: read
+    secrets: inherit
+    with:
+      services: *services
+      clients: go, typescript
+      docs: true
+
+  labels:
+    # pull request events and pushes; nothing to do for a release or the schedule
+    if: contains(fromJSON('["pull_request", "merge_group", "push"]'), github.event_name)
+    uses: Staffbase/gha-workflows/.github/workflows/template_labels.yml@7a9993c3ebcc73857f3fc05b03014be6f7407230 # v20.9.0
+    permissions:
+      contents: write
+      id-token: write
+    secrets: inherit
+    with:
+      autodev: true
+      dependabot: true
+      clients: go, typescript
 ```
 
 </details>

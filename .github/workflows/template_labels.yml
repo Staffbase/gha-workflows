@@ -29,10 +29,15 @@ on:
         type: boolean
         default: false
       bump-label:
-        description: 'Fail a pull request that does not carry exactly one of the labels major, minor, patch.'
+        description: 'Fail a pull request that does not carry exactly one of the labels major, minor, patch. true or false; empty turns it on when clients is given, because the labels decide the next client version.'
         required: false
-        type: boolean
-        default: false
+        type: string
+        default: ''
+      clients:
+        description: 'Client libraries a pull request with the label clients gets a dev build of: names separated by commas (go, typescript, java), or a YAML map of name to path.'
+        required: false
+        type: string
+        default: ''
     secrets:
       client-id:
         description: 'Client ID of the GitHub App. Empty uses the STAFFBASE_ACTIONS_CLIENT_ID variable.'
@@ -40,19 +45,22 @@ on:
       private-key:
         description: 'Private key of the GitHub App. Empty uses the STAFFBASE_ACTIONS_PRIVATE_KEY secret, which needs secrets: inherit.'
         required: false
+      goproxy:
+        description: 'GOPROXY for the build of a Go client.'
+        required: false
 
 jobs:
   # A caller that turns nothing on has most likely lost its inputs. Fail instead of doing nothing.
   nothing-enabled:
     name: nothing enabled
-    if: ${{ !inputs.autodev && !inputs.dependabot && !inputs.bump-label }}
+    if: ${{ !inputs.autodev && !inputs.dependabot && inputs.bump-label != 'true' && inputs.clients == '' }}
     runs-on: ubuntu-slim
     permissions: {}
 
     steps:
       - name: Fail
         run: |
-          echo "::error::No block enabled: set autodev, dependabot or bump-label."
+          echo "::error::No block enabled: set autodev, dependabot, bump-label or clients."
           exit 1
 
   # The template decides by itself which events it acts on: a push, the dev label, a closed pull request.
@@ -92,7 +100,7 @@ jobs:
   bump-label:
     name: bump label
     if: >-
-      inputs.bump-label &&
+      (inputs.bump-label == 'true' || (inputs.bump-label == '' && inputs.clients != '')) &&
       (github.event_name == 'merge_group' ||
        (github.event_name == 'pull_request' && github.event.action != 'closed'))
     runs-on: ubuntu-slim
@@ -109,3 +117,46 @@ jobs:
             echo "::error::Set exactly one of the labels major, minor, patch on this pull request (found ${count})."
             exit 1
           fi
+
+  clients-plan:
+    name: clients plan
+    if: inputs.clients != '' && github.event_name == 'pull_request' && github.event.action != 'closed'
+    runs-on: ubuntu-26.04
+    permissions: {}
+
+    outputs:
+      clients: ${{ steps.plan.outputs.clients }}
+
+    steps:
+      # TODO: pin to the first release of Staffbase/workflow-actions. The SHA below is a placeholder.
+      - name: Plan
+        id: plan
+        uses: Staffbase/workflow-actions/plan-clients@0000000000000000000000000000000000000000 # v0.0.0
+        with:
+          clients: ${{ inputs.clients }}
+
+  # A dev build <prerelease-base>-dev.<run> of every client, from the head of the pull request.
+  # The template builds only while the pull request carries the label clients, and creates no
+  # release: the released clients come from the CD template.
+  clients:
+    name: client (${{ matrix.client.name }})
+    needs: clients-plan
+    strategy:
+      fail-fast: false
+      matrix:
+        client: ${{ fromJSON(needs.clients-plan.outputs.clients) }}
+    permissions:
+      contents: write
+      id-token: write
+    uses: ./.github/workflows/template_client_build.yml
+    with:
+      name: ${{ matrix.client.name }}
+      ecosystem: ${{ matrix.client.ecosystem }}
+      working-directory: ${{ matrix.client.working-directory }}
+      tag-prefix: ${{ matrix.client.tag-prefix }}
+      main-branch: ${{ github.event.repository.default_branch }}
+      gonosumdb: ${{ vars.GONOSUMDB }}
+    secrets:
+      client-id: ${{ secrets.client-id || vars.STAFFBASE_ACTIONS_CLIENT_ID }}
+      private-key: ${{ secrets.private-key || secrets.STAFFBASE_ACTIONS_PRIVATE_KEY }}
+      goproxy: ${{ secrets.goproxy }}
