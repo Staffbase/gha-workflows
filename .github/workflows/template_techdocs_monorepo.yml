@@ -13,6 +13,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      id-token: write
 
     steps:
       - name: Checkout code
@@ -23,13 +24,21 @@ jobs:
         with:
           package-manager-cache: false
 
+      - name: Log in to Artifact Registry
+        uses: Staffbase/setup-artifact-registry-action@4e433ad228e04a5c9a9a3f9a59de9c4e2e7148e1 # v1.0.0
+        with:
+          configure: npm
+          # Host-wide, so the token also reaches /npm-upstream/ tarball URLs.
+          npm-registry: https://europe-npm.pkg.dev/staffbase-artifacts/
+          service-account: github-artifact-reader@global-iam-436113.iam.gserviceaccount.com
+
       - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
       - name: Install techdocs-cli
-        run: sudo npm install -g @techdocs/cli
+        run: sudo --preserve-env=NPM_CONFIG_USERCONFIG npm install -g @techdocs/cli
 
       - name: Install mkdocs and mkdocs plugins
         run: |

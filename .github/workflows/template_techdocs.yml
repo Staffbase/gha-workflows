@@ -42,10 +42,19 @@ jobs:
     runs-on: ubuntu-slim
     permissions:
       contents: read
+      id-token: write
 
     steps:
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
+      - name: Log in to Artifact Registry
+        uses: Staffbase/setup-artifact-registry-action@4e433ad228e04a5c9a9a3f9a59de9c4e2e7148e1 # v1.0.0
+        with:
+          configure: npm
+          # Host-wide, so the token also reaches /npm-upstream/ tarball URLs.
+          npm-registry: https://europe-npm.pkg.dev/staffbase-artifacts/
+          service-account: github-artifact-reader@global-iam-436113.iam.gserviceaccount.com
 
       - name: Build and Publish Site
         uses: Staffbase/backstage-techdocs-action@8767e3d6b429b73c3513aedaff3fb890111f358f # v0.2.4
