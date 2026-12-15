@@ -804,6 +804,8 @@ jobs:
     uses: Staffbase/gha-workflows/.github/workflows/template_techdocs_monorepo.yml@7a9993c3ebcc73857f3fc05b03014be6f7407230 # v20.9.0
     permissions:
       contents: read
+      # Required for OIDC authentication to Google Artifact Registry
+      id-token: write
     secrets:
       # required: specifies an Azure Storage account name
       azure-account-name: ${{ vars.TECHDOCS_AZURE_ACCOUNT_NAME }}
@@ -837,6 +839,8 @@ jobs:
     uses: Staffbase/gha-workflows/.github/workflows/template_techdocs.yml@7a9993c3ebcc73857f3fc05b03014be6f7407230 # v20.9.0
     permissions:
       contents: read
+      # Required for OIDC authentication to Google Artifact Registry
+      id-token: write
     with:
       # optional: kind of the Backstage entity, default: Component
       # ref: https://backstage.io/docs/features/software-catalog/descriptor-format#contents

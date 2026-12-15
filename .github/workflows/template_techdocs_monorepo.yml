@@ -38,7 +38,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install techdocs-cli
-        run: sudo --preserve-env=NPM_CONFIG_USERCONFIG npm install -g @techdocs/cli
+        run: sudo --preserve-env=NPM_CONFIG_USERCONFIG npm install -g --registry=https://europe-npm.pkg.dev/staffbase-artifacts/npm/ @techdocs/cli
 
       - name: Install mkdocs and mkdocs plugins
         run: |
