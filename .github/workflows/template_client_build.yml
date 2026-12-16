@@ -62,7 +62,12 @@ on:
         type: string
         default: ''
       version:
-        description: 'Version of a release, for example 1.4.0, read by the caller from the tag of that release: the client is published under it. Empty is any other build: its version is the commit SHA.'
+        description: 'Version of a release, for example 1.4.0: the client is published under it and the commit it was built from is tagged. Empty is any other build: its version is the commit SHA and nothing is tagged.'
+        required: false
+        type: string
+        default: ''
+      tag-prefix:
+        description: 'Prefix of the tag a released client gets. Empty means <working-directory>/v, which is the tag Go needs for a module in that directory.'
         required: false
         type: string
         default: ''
@@ -149,10 +154,11 @@ jobs:
           generated-paths: ${{ inputs.generated-paths }}
           build-command: ${{ inputs.build-command }}
           version: ${{ inputs.version }}
+          tag-prefix: ${{ inputs.tag-prefix }}
           read-service-account: ${{ inputs.service-account }}
 
       # After the build: from here on the job holds the publisher token, so nothing but the publish
-      # follows. A version that is already in the registry is skipped, so a rerun is safe.
+      # and the tag follows. A version that is already in the registry is skipped, so a rerun is safe.
       # A build that is no release is published under its commit SHA. npm takes no bare SHA as a
       # version, so there the SHA is the prerelease part of 0.0.0.
       # TODO: pin to the first release of Staffbase/google-artifact-registry-action. The SHA below is a placeholder.
@@ -166,3 +172,32 @@ jobs:
           package: ${{ inputs.package }}
           dist-tag: ${{ inputs.dist-tag || (inputs.version != '' && 'latest' || 'dev') }}
           publish-command: ${{ inputs.publish-command }}
+
+      # A release only, and last. The client gets a tag of its own, <tag-prefix><version>, by
+      # default <working-directory>/v<version>. The release already has a tag, and still this
+      # one is needed:
+      #
+      #   1. The release tag is too early. A release is tagged first; that tag starts the workflow
+      #      that builds the client. What the build changes comes after it and the tag does not
+      #      move: sources regenerated at the release, and the module path of a Go module, which
+      #      ends in /v2 from major version 2 on and can only be written once the version is
+      #      known. For a release the build commits such changes on top of the release commit
+      #      and pushes them to no branch. This tag names that commit and carries it to the
+      #      remote. Without it the commit the client was built from would be lost.
+      #   2. Go finds a module in a subdirectory only through a tag <directory>/v<version>. The
+      #      release tag v1.4.0 stands for a module in the repository root; for sdk/go there is
+      #      no version 1.4.0 until sdk/go/v1.4.0 exists. For a Go client this tag is the
+      #      publish: nothing is uploaded.
+      #   3. It records that the version is out. It comes after the publish, so a release that
+      #      failed halfway has no tag, and a rerun that finds the tag at its commit has nothing
+      #      left to do. The build already stopped, before building, when the tag named another
+      #      commit: then the version was used for other code.
+      #
+      # Pushed with GITHUB_TOKEN, so it starts no second run of the calling workflow.
+      # TODO: pin to the first release of Staffbase/client-build-action. The SHA below is a placeholder.
+      - name: Tag Client
+        if: steps.client.outputs.tag != ''
+        uses: Staffbase/client-build-action/tag@0000000000000000000000000000000000000000 # v0.0.0
+        with:
+          tag: ${{ steps.client.outputs.tag }}
+          sha: ${{ steps.client.outputs.sha }}

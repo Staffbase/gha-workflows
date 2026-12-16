@@ -259,22 +259,23 @@ A build runs in this order:
 
 1. Tools: the mise configuration of the repository, then `prepare-command`, which already reads Artifact Registry.
 2. `check-command` tells whether the client is up to date. Exit 0 skips the regeneration; any other status runs `gen-command`. Without a `check-command` the client is regenerated every time.
-3. With `generated-paths`, what `gen-command` changed there is committed and pushed to the branch. That is for generated sources that live in the repository. A release commits nothing, and a protected branch takes no push: there the sources have to match already, or the build fails.
+3. With `generated-paths`, what `gen-command` changed there is committed and pushed to the branch. That is for generated sources that live in the repository. A protected branch takes no push: there the sources have to match already, or the build fails. A release has no branch: what differs there is committed on top of the release commit and pushed to no branch, and the tag of the client carries that commit. The check and gen commands see `RELEASE` and, for a release, `VERSION`.
 4. `build-command`.
 5. With `publish`, the client is published to Artifact Registry with the publisher identity. The commands before it only hold the read-only identity. A version that is already published is skipped, so a run can be repeated.
+6. A release is tagged `<tag-prefix><version>`, on the commit the client was built from.
 
-| Build | `version` | Version of the client |
-| ----- | --------- | --------------------- |
-| pull request with the `dev-label`, or a push to a branch | empty | the commit SHA, read after the regeneration |
-| release | set by the caller, read from the tag of the release | the input |
+The client has a tag of its own, next to the tag of the release, for three reasons. The release tag exists before the client is built, so it cannot name what the build changes: sources regenerated at the release, or the `/v2` a Go module path needs from major version 2 on, which nobody can write before the version is known. Go finds a module in a subdirectory only through a tag `<directory>/v<version>`; for a Go client that tag is the publish. And the tag comes last, after the publish, so it records that the version is out: a release that failed halfway has no tag, and a rerun finds it and has nothing to do.
 
-The template creates no tag: a release already has one. A client is a library, so its release version is a semantic version.
+| Build | `version` | Version of the client | Tag |
+| ----- | --------- | --------------------- | --- |
+| pull request with the `dev-label`, or a push to a branch | empty | the commit SHA, read after the regeneration | none |
+| release | set by the caller | the input | `<working-directory>/v<version>` |
 
 The build command sees `VERSION`, `SHA` and `RELEASE` (`true` or `false`). npm takes no bare SHA as a version, so a build that is no release is published there as `0.0.0-sha-<sha>`, to the dist-tag `dev`.
 
 `fail-on-error` decides what a failing client does to the calling workflow. With `true`, the default, the workflow fails and jobs that need the client job do not run. With `false` the workflow goes on, for example to deploy the service; the client job still shows as failed and the job summary and a warning name the step that failed. `strategy.fail-fast` of the calling matrix is a separate switch: `false` keeps a failing client from cancelling the builds of the other clients.
 
-The calling job needs `contents: write` for the regeneration commit, and `id-token: write` for Artifact Registry.
+The calling job needs `contents: write` for the release tag and the regeneration commit, and `id-token: write` for Artifact Registry.
 
 ```yml
 name: Clients
@@ -341,6 +342,8 @@ jobs:
       publish-command: pnpm publish --no-git-checks --ignore-scripts
       # optional: version of a release, default: none, the commit SHA
       version: ${{ inputs.version }}
+      # optional: prefix of the release tag, default: <working-directory>/v
+      tag-prefix: clients/${{ matrix.name }}/v
       # optional: fail the workflow when the client fails, default: true
       fail-on-error: false
       # optional: pull request label that asks for a build, default: clients
