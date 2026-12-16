@@ -52,15 +52,20 @@ on:
         type: string
         default: ''
       dist-tag:
-        description: 'npm: dist-tag the version is published to. Empty means latest for a release and dev for any other build.'
+        description: 'npm: dist-tag the version is published to. Empty means dev for a build that is no release. For a release, empty leaves it to npm: a stable version goes to latest, and a prerelease like 1.4.0-rc.1 has to name its dist-tag.'
         required: false
         type: string
         default: ''
-      publish-command:
-        description: 'Command that publishes instead of the default of the registry format, run in the working directory with VERSION and DIST_TAG set.'
+      gradle-task:
+        description: 'gradle: the task that publishes. A build with several publications or repositories names the task of one, for example publishMavenPublicationToGarRepository.'
         required: false
         type: string
-        default: ''
+        default: 'publish'
+      gradle-version-property:
+        description: 'gradle: the project property the build reads the version from, passed as -P<property>=<version>.'
+        required: false
+        type: string
+        default: 'version'
       version:
         description: 'Version of a release, for example 1.4.0: the client is published under it and the commit it was built from is tagged. Empty is any other build: its version is the commit SHA and nothing is tagged.'
         required: false
@@ -160,7 +165,11 @@ jobs:
       # After the build: from here on the job holds the publisher token, so nothing but the publish
       # and the tag follows. A version that is already in the registry is skipped, so a rerun is safe.
       # A build that is no release is published under its commit SHA. npm takes no bare SHA as a
-      # version, so there the SHA is the prerelease part of 0.0.0.
+      # version, so there the SHA is the prerelease part of 0.0.0, on the dist-tag dev.
+      # A release passes no dist-tag unless the caller names one: npm then publishes to latest
+      # under its own rules, and the publish action refuses a prerelease that would land there.
+      # There is no publish command of the caller: the publish action runs the npm or the Gradle
+      # path only, so what runs with the publisher token is known.
       # TODO: pin to the first release of Staffbase/google-artifact-registry-action. The SHA below is a placeholder.
       - name: Publish Client
         if: inputs.publish != ''
@@ -170,8 +179,9 @@ jobs:
           working-directory: ${{ inputs.working-directory }}
           version: ${{ inputs.version || (inputs.publish == 'npm' && format('0.0.0-sha-{0}', steps.client.outputs.sha)) || steps.client.outputs.sha }}
           package: ${{ inputs.package }}
-          dist-tag: ${{ inputs.dist-tag || (inputs.version != '' && 'latest' || 'dev') }}
-          publish-command: ${{ inputs.publish-command }}
+          dist-tag: ${{ inputs.dist-tag || (inputs.version == '' && 'dev' || '') }}
+          gradle-task: ${{ inputs.gradle-task }}
+          gradle-version-property: ${{ inputs.gradle-version-property }}
 
       # A release only, and last. The client gets a tag of its own, <tag-prefix><version>, by
       # default <working-directory>/v<version>. The release already has a tag, and still this

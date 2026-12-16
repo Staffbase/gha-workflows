@@ -271,7 +271,7 @@ The client has a tag of its own, next to the tag of the release, for three reaso
 | pull request with the `dev-label`, or a push to a branch | empty | the commit SHA, read after the regeneration | none |
 | release | set by the caller | the input | `<working-directory>/v<version>` |
 
-The build command sees `VERSION`, `SHA` and `RELEASE` (`true` or `false`). npm takes no bare SHA as a version, so a build that is no release is published there as `0.0.0-sha-<sha>`, to the dist-tag `dev`.
+The build command sees `VERSION`, `SHA` and `RELEASE` (`true` or `false`). npm takes no bare SHA as a version, so a build that is no release is published there as `0.0.0-sha-<sha>`, to the dist-tag `dev`. A release without a `dist-tag` goes to `latest`; a prerelease like `1.4.0-rc.1` has to name its `dist-tag`, or the publish fails before it starts.
 
 `fail-on-error` decides what a failing client does to the calling workflow. With `true`, the default, the workflow fails and jobs that need the client job do not run. With `false` the workflow goes on, for example to deploy the service; the client job still shows as failed and the job summary and a warning name the step that failed. `strategy.fail-fast` of the calling matrix is a separate switch: `false` keeps a failing client from cancelling the builds of the other clients.
 
@@ -336,10 +336,12 @@ jobs:
       publish: ${{ matrix.publish }}
       # optional: package that is published, default: the name in package.json (npm), none (gradle)
       package: '@<your-scope>/<your-package>'
-      # optional: npm dist-tag, default: latest for a release, dev for any other build
+      # optional: npm dist-tag, default: dev for a build that is no release, npm's own choice (latest) for a release
       dist-tag: next
-      # optional: command that publishes instead of the default of the registry format, default: none
-      publish-command: pnpm publish --no-git-checks --ignore-scripts
+      # optional: Gradle task that publishes, default: publish
+      gradle-task: publishMavenPublicationToGarRepository
+      # optional: Gradle project property the build reads the version from, default: version
+      gradle-version-property: pkgVersion
       # optional: version of a release, default: none, the commit SHA
       version: ${{ inputs.version }}
       # optional: prefix of the release tag, default: <working-directory>/v
