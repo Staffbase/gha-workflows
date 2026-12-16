@@ -62,12 +62,7 @@ on:
         type: string
         default: ''
       version:
-        description: 'Version of a release, for example 1.4.0: the client is published under it and the commit is tagged. Empty is any other build: its version is the commit SHA and nothing is tagged.'
-        required: false
-        type: string
-        default: ''
-      tag-prefix:
-        description: 'Prefix of the release tag. Empty means <working-directory>/v.'
+        description: 'Version of a release, for example 1.4.0, read by the caller from the tag of that release: the client is published under it. Empty is any other build: its version is the commit SHA.'
         required: false
         type: string
         default: ''
@@ -154,11 +149,10 @@ jobs:
           generated-paths: ${{ inputs.generated-paths }}
           build-command: ${{ inputs.build-command }}
           version: ${{ inputs.version }}
-          tag-prefix: ${{ inputs.tag-prefix }}
           read-service-account: ${{ inputs.service-account }}
 
       # After the build: from here on the job holds the publisher token, so nothing but the publish
-      # and the tag follows. A version that is already in the registry is skipped, so a rerun is safe.
+      # follows. A version that is already in the registry is skipped, so a rerun is safe.
       # A build that is no release is published under its commit SHA. npm takes no bare SHA as a
       # version, so there the SHA is the prerelease part of 0.0.0.
       # TODO: pin to the first release of Staffbase/google-artifact-registry-action. The SHA below is a placeholder.
@@ -172,13 +166,3 @@ jobs:
           package: ${{ inputs.package }}
           dist-tag: ${{ inputs.dist-tag || (inputs.version != '' && 'latest' || 'dev') }}
           publish-command: ${{ inputs.publish-command }}
-
-      # A release only, and last: the tag says the client of that version is out. Pushed with
-      # GITHUB_TOKEN, so it starts no second run of the calling workflow.
-      # TODO: pin to the first release of Staffbase/client-build-action. The SHA below is a placeholder.
-      - name: Tag Client
-        if: steps.client.outputs.tag != ''
-        uses: Staffbase/client-build-action/tag@0000000000000000000000000000000000000000 # v0.0.0
-        with:
-          tag: ${{ steps.client.outputs.tag }}
-          sha: ${{ steps.client.outputs.sha }}
