@@ -59,19 +59,17 @@ jobs:
         with:
           github-token: ${{ steps.get_token.outputs.token }}
 
-      # Dependabot gives a digest-only update either no semver update type or one with an
-      # empty previous version (python:3.14 reports semver-patch), and the same happens for a
-      # change between non-numeric tags (bookworm-20250908 to bookworm-20250929). The diff
-      # tells them apart: with the digests removed, every changed line must be unchanged.
+      # The metadata does not identify a digest-only update: Dependabot reports it with no
+      # semver update type, or as semver-patch with a previous version that is empty
+      # (python:3.14) or a short digest (node:26, "from `c0df652` to `86c4369`"). A change
+      # between non-numeric tags (bookworm-20250908 to bookworm-20250929) looks the same.
+      # So check every Docker update by its diff: with the digests removed, every changed
+      # line must be unchanged.
       - name: Detect digest-only Docker update
         id: digest
         if: >-
           inputs.allow-digest-updates &&
-          startsWith(steps.metadata.outputs.package-ecosystem, 'docker') &&
-          (
-            steps.metadata.outputs.update-type == '' ||
-            steps.metadata.outputs.previous-version == ''
-          )
+          startsWith(steps.metadata.outputs.package-ecosystem, 'docker')
         run: |
           diff=$(gh pr diff "$PR_URL")
           removed=$(grep -E '^-' <<< "$diff" | grep -vE '^--- ' | sed -E 's/^-//; s/@sha256:[0-9a-f]{64}//g' || true)
