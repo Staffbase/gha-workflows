@@ -98,7 +98,18 @@ on:
       runs-on:
         required: false
         type: string
-        default: "ubuntu-24.04"
+        default: "ubuntu-26.04"
+        description: "Runner for single-arch builds and for the multi-arch merge job."
+      runs-on-amd64:
+        required: false
+        type: string
+        default: "ubuntu-26.04"
+        description: "Runner for the amd64 build when multi-arch is true, e.g. a larger runner for images that need more disk."
+      runs-on-arm64:
+        required: false
+        type: string
+        default: "ubuntu-26.04-arm"
+        description: "Runner for the arm64 build when multi-arch is true."
       upwind-organization-id:
         required: false
         type: string
@@ -227,9 +238,9 @@ jobs:
       matrix:
         include:
           - arch: amd64
-            runs-on: ubuntu-24.04
+            runs-on: ${{ inputs.runs-on-amd64 }}
           - arch: arm64
-            runs-on: ubuntu-24.04-arm
+            runs-on: ${{ inputs.runs-on-arm64 }}
 
     steps:
       - name: Checkout
