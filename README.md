@@ -253,23 +253,23 @@ jobs:
 <details>
 <summary>The action regenerates, builds and publishes API clients generated from OpenAPI/AsyncAPI specs.</summary>
 
-One call builds one client, so a repository with several clients calls the template as a matrix. The workflow knows no language and derives no version: the project gives the commands, and for a release the version.
+One call builds one client, so a repository with several clients calls the template as a matrix. The workflow knows no language, assumes no layout and derives no version: the project gives the directory and the commands, and for a release the version. Every command is optional: one that is not given is skipped, one that fails fails the build.
 
 A build runs in this order:
 
-1. Tools: the mise configuration of the repository, then `prepare-command`.
+1. Tools: the mise configuration of the repository, then `prepare-command`, which already reads Artifact Registry.
 2. `check-command` tells whether the client is up to date. Exit 0 skips the regeneration; any other status runs `gen-command`. Without a `check-command` the client is regenerated every time.
 3. With `generated-paths`, what `gen-command` changed there is committed and pushed to the branch. That is for generated sources that live in the repository. A release commits nothing, and a protected branch takes no push: there the sources have to match already, or the build fails.
 4. `build-command`.
-5. `publish-command`, with the publisher identity of Artifact Registry. The commands before it only hold the read-only identity.
+5. With `publish`, the client is published to Artifact Registry with the publisher identity. The commands before it only hold the read-only identity. A version that is already published is skipped, so a run can be repeated.
 6. A release is tagged `<tag-prefix><version>`.
 
 | Build | `version` | Version of the client | Tag |
 | ----- | --------- | --------------------- | --- |
 | pull request with the `dev-label`, or a push to a branch | empty | the commit SHA, read after the regeneration | none |
-| release | set by the caller | the input | `client/<name>/v<version>` |
+| release | set by the caller | the input | `<working-directory>/v<version>` |
 
-The commands see `VERSION`, `SHA` and `RELEASE` (`true` or `false`). A registry that takes no bare SHA as a version is the business of the publish command, as is a version that is already published when a run is repeated. A client whose directory does not exist is skipped, so one matrix can serve repositories with different clients. See [client-build-action](https://github.com/Staffbase/client-build-action) for details.
+The build command sees `VERSION`, `SHA` and `RELEASE` (`true` or `false`). npm takes no bare SHA as a version, so a build that is no release is published there as `0.0.0-sha-<sha>`, to the dist-tag `dev`.
 
 `fail-on-error` decides what a failing client does to the calling workflow. With `true`, the default, the workflow fails and jobs that need the client job do not run. With `false` the workflow goes on, for example to deploy the service; the client job still shows as failed and the job summary and a warning name the step that failed. `strategy.fail-fast` of the calling matrix is a separate switch: `false` keeps a failing client from cancelling the builds of the other clients.
 
@@ -299,25 +299,27 @@ jobs:
       matrix:
         include:
           - name: go
+            directory: sdk/go
             gen-command: go generate ./...
-            generated-paths: client/go/*.gen.go
+            generated-paths: sdk/go/*.gen.go
             build-command: go build ./... && go test ./...
           - name: typescript
+            directory: sdk/typescript
             check-command: pnpm run generate:check
             gen-command: pnpm run generate
             build-command: pnpm run build
-            publish-command: pnpm publish --no-git-checks
+            publish: npm
     uses: Staffbase/gha-workflows/.github/workflows/template_client_build.yml@7a9993c3ebcc73857f3fc05b03014be6f7407230 # unreleased
     permissions:
       contents: write
       id-token: write
     with:
-      # name of the client, part of the default working directory and of the release tag
+      # name of the client, used in messages and in the regeneration commit
       name: ${{ matrix.name }}
-      # command that builds and tests the client
+      # directory of the client, where its commands run
+      working-directory: ${{ matrix.directory }}
+      # optional: command that builds and tests the client, default: none, nothing is built
       build-command: ${{ matrix.build-command }}
-      # optional: directory of the client, default: client/<name>
-      working-directory: clients/${{ matrix.name }}
       # optional: install the tools of the repository's mise configuration, default: true
       mise: false
       # optional: command that sets up what mise does not, default: none
@@ -328,12 +330,18 @@ jobs:
       gen-command: ${{ matrix.gen-command }}
       # optional: git pathspecs of committed generated sources, default: none, nothing is committed
       generated-paths: ${{ matrix.generated-paths }}
-      # optional: command that publishes the client, default: none, nothing is published
-      publish-command: ${{ matrix.publish-command }}
+      # optional: registry format the client is published in, npm or gradle, default: none, nothing is published
+      publish: ${{ matrix.publish }}
+      # optional: package that is published, default: the name in package.json (npm), none (gradle)
+      package: '@<your-scope>/<your-package>'
+      # optional: npm dist-tag, default: latest for a release, dev for any other build
+      dist-tag: next
+      # optional: command that publishes instead of the default of the registry format, default: none
+      publish-command: pnpm publish --no-git-checks --ignore-scripts
       # optional: version of a release, default: none, the commit SHA
       version: ${{ inputs.version }}
-      # optional: prefix of the release tag, default: client/<name>/v
-      tag-prefix: sdk/${{ matrix.name }}/v
+      # optional: prefix of the release tag, default: <working-directory>/v
+      tag-prefix: clients/${{ matrix.name }}/v
       # optional: fail the workflow when the client fails, default: true
       fail-on-error: false
       # optional: pull request label that asks for a build, default: clients

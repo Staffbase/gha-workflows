@@ -4,15 +4,15 @@ on:
   workflow_call:
     inputs:
       name:
-        description: 'Name of the client, for example go. Part of the default working directory and of the release tag.'
-        required: true
-        type: string
-      build-command:
-        description: 'Command that builds and tests the client, run in the working directory. VERSION, SHA and RELEASE are set.'
+        description: 'Name of the client, for example go. Used in messages and in the commit that holds regenerated sources.'
         required: true
         type: string
       working-directory:
-        description: 'Directory of the client. Empty means client/<name>. A directory that does not exist builds nothing.'
+        description: 'Directory of the client, where its commands run. It has to exist: no layout is assumed.'
+        required: true
+        type: string
+      build-command:
+        description: 'Command that builds and tests the client, run in the working directory. VERSION, SHA and RELEASE are set. Empty builds nothing.'
         required: false
         type: string
         default: ''
@@ -22,7 +22,7 @@ on:
         type: boolean
         default: true
       prepare-command:
-        description: 'Command that sets up what mise does not, run in the repository root before anything else.'
+        description: 'Command that sets up what mise does not, for example an install of dependencies. Run in the repository root, with read access to Artifact Registry.'
         required: false
         type: string
         default: ''
@@ -41,8 +41,23 @@ on:
         required: false
         type: string
         default: ''
+      publish:
+        description: 'Registry format the client is published in: npm or gradle. Empty publishes nothing: the client is consumed from the repository, like a Go module.'
+        required: false
+        type: string
+        default: ''
+      package:
+        description: 'Package that is published. npm: its name, empty reads package.json. gradle: <group>:<artifact>, needed to skip a version that is already published.'
+        required: false
+        type: string
+        default: ''
+      dist-tag:
+        description: 'npm: dist-tag the version is published to. Empty means latest for a release and dev for any other build.'
+        required: false
+        type: string
+        default: ''
       publish-command:
-        description: 'Command that publishes the client, run in the working directory with the publisher identity. VERSION, SHA and RELEASE are set. Empty publishes nothing.'
+        description: 'Command that publishes instead of the default of the registry format, run in the working directory with VERSION and DIST_TAG set.'
         required: false
         type: string
         default: ''
@@ -52,7 +67,7 @@ on:
         type: string
         default: ''
       tag-prefix:
-        description: 'Prefix of the release tag. Empty means client/<name>/v.'
+        description: 'Prefix of the release tag. Empty means <working-directory>/v.'
         required: false
         type: string
         default: ''
@@ -67,7 +82,7 @@ on:
         type: string
         default: 'clients'
       service-account:
-        description: 'Service account the check, gen and build commands impersonate to read from Artifact Registry. Publishing uses the publisher identity.'
+        description: 'Service account the prepare, check, gen and build commands impersonate to read from Artifact Registry. Publishing uses the publisher identity.'
         required: false
         type: string
         default: 'github-artifact-reader@global-iam-436113.iam.gserviceaccount.com'
@@ -127,6 +142,7 @@ jobs:
 
       # TODO: pin to the first release of Staffbase/client-build-action. The SHA below is a placeholder.
       - name: Build Client
+        id: client
         uses: Staffbase/client-build-action@0000000000000000000000000000000000000000 # v0.0.0
         with:
           name: ${{ inputs.name }}
@@ -137,7 +153,32 @@ jobs:
           gen-command: ${{ inputs.gen-command }}
           generated-paths: ${{ inputs.generated-paths }}
           build-command: ${{ inputs.build-command }}
-          publish-command: ${{ inputs.publish-command }}
           version: ${{ inputs.version }}
           tag-prefix: ${{ inputs.tag-prefix }}
           read-service-account: ${{ inputs.service-account }}
+
+      # After the build: from here on the job holds the publisher token, so nothing but the publish
+      # and the tag follows. A version that is already in the registry is skipped, so a rerun is safe.
+      # A build that is no release is published under its commit SHA. npm takes no bare SHA as a
+      # version, so there the SHA is the prerelease part of 0.0.0.
+      # TODO: pin to the first release of Staffbase/google-artifact-registry-action. The SHA below is a placeholder.
+      - name: Publish Client
+        if: inputs.publish != ''
+        uses: Staffbase/google-artifact-registry-action/publish@0000000000000000000000000000000000000000 # v0.0.0
+        with:
+          ecosystem: ${{ inputs.publish }}
+          working-directory: ${{ inputs.working-directory }}
+          version: ${{ inputs.version || (inputs.publish == 'npm' && format('0.0.0-sha-{0}', steps.client.outputs.sha)) || steps.client.outputs.sha }}
+          package: ${{ inputs.package }}
+          dist-tag: ${{ inputs.dist-tag || (inputs.version != '' && 'latest' || 'dev') }}
+          publish-command: ${{ inputs.publish-command }}
+
+      # A release only, and last: the tag says the client of that version is out. Pushed with
+      # GITHUB_TOKEN, so it starts no second run of the calling workflow.
+      # TODO: pin to the first release of Staffbase/client-build-action. The SHA below is a placeholder.
+      - name: Tag Client
+        if: steps.client.outputs.tag != ''
+        uses: Staffbase/client-build-action/tag@0000000000000000000000000000000000000000 # v0.0.0
+        with:
+          tag: ${{ steps.client.outputs.tag }}
+          sha: ${{ steps.client.outputs.sha }}
