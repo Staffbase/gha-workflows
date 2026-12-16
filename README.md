@@ -376,11 +376,9 @@ jobs:
       # optional: files which should be updated for prod
       gitops-prod: |-
         your files
-      # optional: runner for single-arch builds and the multi-arch merge job, default: ubuntu-26.04
-      runs-on: ubuntu-26.04-arm
-      # optional: runner for the amd64 build when multi-arch is true, default: ubuntu-26.04
-      runs-on-amd64: my-8-core-runner
-      # optional: runner for the arm64 build when multi-arch is true, default: ubuntu-26.04-arm
+      # optional: runner for single-arch builds, and for the amd64 build and the merge job when multi-arch is true, default: ubuntu-26.04
+      runs-on: my-8-core-runner
+      # optional: runner for the arm64 build when multi-arch is true, default: runs-on with -arm appended
       runs-on-arm64: my-8-core-arm64-runner
       # optional: build linux/amd64 and linux/arm64 natively via a job matrix and merge them into one multi-arch image, default: false
       multi-arch: true
