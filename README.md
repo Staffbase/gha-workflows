@@ -584,6 +584,7 @@ The Release Guard passes a build SHA as the Release Drafter `commitish`. Do not 
 
 If you want to use the template action please note that you must have the configuration file `.github/release-drafter.yml`.
 More information on how to configure this file can be found [here](https://github.com/marketplace/actions/release-drafter#configuration).
+With `publish-dependabot: true` a merged Dependabot pull request publishes the release, with everything the draft holds at that moment; any other push only updates the draft. Together with [Auto-Merge Dependabot](#auto-merge-dependabot) a dependency update then reaches a release without a manual step. Use it only where required status checks protect the default branch.
 The optional `commitish` input is left unset by default, preserving the caller's release-drafter configuration and default behavior. When `filter-by-commitish: true`, set a branch-style `commitish` that matches the branch in the configuration; do not use a build SHA.
 
 ```yml
@@ -609,6 +610,8 @@ jobs:
       name: Version X.Y.Z
       # optional: should the release be published, default: false
       publish: true
+      # optional: publish the release when the pushed commit is a merged Dependabot pull request, default: false
+      publish-dependabot: true
       # optional: tag name of the release
       tag: vX.Y.Z
       # optional: version to be associated with the release

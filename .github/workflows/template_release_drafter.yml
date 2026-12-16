@@ -14,6 +14,11 @@ on:
         default: false
         required: false
         type: boolean
+      publish-dependabot:
+        description: "Publish the release when the pushed commit is a merged Dependabot pull request. Any other push only updates the draft."
+        default: false
+        required: false
+        type: boolean
       tag:
         required: false
         type: string
@@ -74,7 +79,8 @@ jobs:
           token: ${{ steps.get_token.outputs.token || secrets.token || github.token }}
           config-name: ${{ inputs.config-name }}
           name: ${{ inputs.name }}
-          publish: ${{ inputs.publish }}
+          # head_commit is the squashed commit of a merged pull request, and Dependabot is its author.
+          publish: ${{ inputs.publish || (inputs.publish-dependabot && github.event.head_commit.author.name == 'dependabot[bot]') }}
           tag: ${{ inputs.tag }}
           version: ${{ inputs.version }}
           prerelease: ${{ inputs.prerelease }}
