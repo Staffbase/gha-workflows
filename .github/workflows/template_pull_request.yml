@@ -85,7 +85,7 @@ jobs:
       client_id: ${{ secrets.client-id || vars.STAFFBASE_ACTIONS_CLIENT_ID }}
       private_key: ${{ secrets.private-key || secrets.STAFFBASE_ACTIONS_PRIVATE_KEY }}
 
-  # The labels decide the next version of the client libraries, so a pull request must name one.
+  # The labels decide the version of the next release, so a pull request must name one.
   # Runs on every pull request event that can change the labels or the head commit, because a
   # required check is evaluated per commit. A merge queue checks the merge group: the labels were
   # checked on the pull request, so the job passes there. A Dependabot pull request is a patch.
