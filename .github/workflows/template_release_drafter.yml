@@ -15,7 +15,7 @@ on:
         required: false
         type: boolean
       publish-dependabot:
-        description: "Publish the release when the pushed commit is a merged Dependabot pull request. Any other push only updates the draft."
+        description: "Publish the release when the pushed commit is a merged Dependabot pull request. Any other push only updates the draft. The release ends at that commit, unless commitish is set."
         default: false
         required: false
         type: boolean
@@ -85,4 +85,7 @@ jobs:
           version: ${{ inputs.version }}
           prerelease: ${{ inputs.prerelease }}
           prerelease-identifier: ${{ inputs.prerelease-identifier }}
-          commitish: ${{ inputs.commitish }}
+          # A release for Dependabot ends at the commit of its run, unless the caller names a commitish.
+          # With the tip of the branch, the first of several merges in a row would release them all and
+          # the runs queued behind it would each publish a release without changes.
+          commitish: ${{ inputs.commitish || (inputs.publish-dependabot && github.event.head_commit.author.name == 'dependabot[bot]' && github.sha) || '' }}
