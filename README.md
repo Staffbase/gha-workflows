@@ -251,25 +251,25 @@ jobs:
 ### Client Build
 
 <details>
-<summary>The action regenerates, builds and publishes API clients generated from OpenAPI/AsyncAPI specs.</summary>
+<summary>The action builds and publishes API clients generated from OpenAPI/AsyncAPI specs.</summary>
 
-One call builds one client, so a repository with several clients calls the template as a matrix. The workflow knows no language, assumes no layout and derives no version: the project gives the directory and the commands, and for a release the version. Every command is optional: one that is not given is skipped, one that fails fails the build.
+One call builds one client, so a repository with several clients calls the template as a matrix. The workflow knows no language, assumes no layout and derives no version: the project gives the directory and one command, and for a release the version. How a client is checked, generated, built and tested is that one command of its repository: a mise task, a script, a make target. The workflow does not look inside.
 
 Each of the three flows has a page of its own, step by step: [pull request (dev)](docs/client-build/dev.md), [main](docs/client-build/main.md) and [release](docs/client-build/release.md).
 
 A build runs in this order:
 
-1. Tools: the mise configuration of the repository, then `prepare-command`, which already reads Artifact Registry.
-2. `check-command` tells whether the client is up to date. Exit 0 skips the regeneration; any other status runs `gen-command`. Without a `check-command` the client is regenerated every time.
-3. With `generated-paths`, what `gen-command` changed there is committed and pushed to the branch. That is for generated sources that live in the repository, and for the files the version is written to. A protected branch takes no push: there the sources have to match already, or the build fails. A release has no branch: what differs there is committed on top of the release commit. The check and gen commands see `RELEASE` and, for a release, `VERSION`.
-4. `build-command`.
-5. With `publish`, the client is published to Artifact Registry with the publisher identity. The commands before it only hold the read-only identity. A version that is already published is skipped, so a run can be repeated.
+1. Tools: the mise configuration of the repository, and read access to Artifact Registry.
+2. `build-command` runs in the working directory. It sees `VERSION`, `SHA` and `RELEASE` (`true` or `false`).
+3. A build that is no release has to leave the checkout as its commit has it, files that git ignores aside. Generated sources that are committed and out of date fail the build: run the command and commit the result in the pull request. Such a build commits nothing and pushes nothing.
+4. A release runs the command twice. First as any other build of that commit, where step 3 holds: a release from sources that are out of date stops before it wrote anything. Then with `RELEASE=true`, where the command writes the version. What that run changed is committed on top of the release commit.
+5. With `publish`, the client is published to Artifact Registry with the publisher identity. The command before it only holds the read-only identity. A version that is already published is skipped, so a run can be repeated.
 6. A release is tagged `<tag-prefix><version>`, on the commit the client was built from.
 7. A release that made a commit brings it onto `release-branch`: the branch moves forward, or gets the commit with a merge commit when it gained commits since the release.
 
-Only a release writes a new version. Its `gen-command` writes `VERSION` into the sources, for example into `info.version` of the spec, and that commit lands on the branch. Every other build reads the version from there with `version-command` and adds its commit.
+Only a release writes a new version. Its command writes `VERSION` into the sources, into `info.version` of the spec and into a file of the client, and that commit lands on the branch. Every other build reads the version from there with `version-command`, which prints it once for every place it is kept in, and adds its commit. The places have to agree, and a release cannot do without the `version-command`. The [release page](docs/client-build/release.md#how-the-version-and-the-command-look) shows how the version, the command and the version command look.
 
-The client has a tag of its own, next to the tag of the release, for three reasons. The release tag exists before the client is built, so it cannot name what the build changes: sources regenerated at the release, or the `/v2` a Go module path needs from major version 2 on, which nobody can write before the version is known. Go finds a module in a subdirectory only through a tag `<directory>/v<version>`; for a Go client that tag is the publish. And the tag comes last, after the publish, so it records that the version is out: a release that failed halfway has no tag, and a rerun finds it and has nothing to do.
+The client has a tag of its own, next to the tag of the release, for three reasons. The release tag exists before the client is built, so it cannot name what the build changes: the version the release writes into the sources, or the `/v2` a Go module path needs from major version 2 on, which nobody can write before the version is known. Go finds a module in a subdirectory only through a tag `<directory>/v<version>`; for a Go client that tag is the publish. And the tag comes last, after the publish, so it records that the version is out: a release that failed halfway has no tag, and a rerun finds it and has nothing to do.
 
 | Build | `version` | Version of the client | Tag |
 | ----- | --------- | --------------------- | --- |
@@ -277,11 +277,11 @@ The client has a tag of its own, next to the tag of the release, for three reaso
 | push to a branch | empty | `<version in the sources>-<short sha>` | none |
 | release | set by the caller | the input, like `1.5.0`, which the release writes into the sources | `<working-directory>/v<version>` |
 
-The build command sees `VERSION`, `SHA` and `RELEASE` (`true` or `false`). A build that is no release goes to the npm dist-tag `dev`. A release without a `dist-tag` goes to `latest`; a prerelease like `1.4.0-rc.1` has to name its `dist-tag`, or the publish fails before it starts. Without a `version-command` a build that is no release is versioned by its commit SHA, and for npm, which takes no bare SHA, as `0.0.0-sha-<sha>`.
+A build that is no release goes to the npm dist-tag `dev`. A release without a `dist-tag` goes to `latest`; a prerelease like `1.4.0-rc.1` has to name its `dist-tag`, or the publish fails before it starts. Without a `version-command` a build that is no release is versioned by its commit SHA, and for npm, which takes no bare SHA, as `0.0.0-sha-<sha>`.
 
 `fail-on-error` decides what a failing client does to the calling workflow. With `true`, the default, the workflow fails and jobs that need the client job do not run. With `false` the workflow goes on, for example to deploy the service; the client job still shows as failed and the job summary and a warning name the step that failed. `strategy.fail-fast` of the calling matrix is a separate switch: `false` keeps a failing client from cancelling the builds of the other clients.
 
-The calling job needs `contents: write` for the release tag, the regeneration commit and the commit of a release, and `id-token: write` for Artifact Registry. A protected release branch takes the commit of a release only from an identity that may bypass the protection: pass the credentials of such a GitHub App as `client-id` and `private-key`.
+The calling job needs `contents: write` for the tag of the client and the commit of a release, and `id-token: write` for Artifact Registry. A protected release branch takes the commit of a release only from an identity that may bypass the protection: pass the credentials of such a GitHub App as `client-id` and `private-key`.
 
 ```yml
 name: Clients
@@ -306,44 +306,30 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # A release writes its version into the spec; the generators read it from there.
+          # One command for each client. A release writes its version into the spec and into the
+          # file of the client; the version command prints both.
           - name: go
             directory: sdk/go
-            gen-command: |
-              if [ "$RELEASE" = true ]; then yq -i ".info.version = \"$VERSION\"" ../../api/openapi.yaml; fi
-              go generate ./...
-            generated-paths: api/openapi.yaml sdk/go/*.gen.go
-            build-command: go build ./... && go test ./...
+            build-command: make client
+            version-command: yq '.info.version' ../../api/openapi.yaml; cat VERSION
           - name: typescript
             directory: sdk/typescript
-            check-command: pnpm run generate:check
-            gen-command: |
-              if [ "$RELEASE" = true ]; then yq -i ".info.version = \"$VERSION\"" ../../api/openapi.yaml; fi
-              pnpm run generate
-            generated-paths: api/openapi.yaml
-            build-command: pnpm run build
+            build-command: make client
+            version-command: yq '.info.version' ../../api/openapi.yaml; jq -r '.version' package.json
             publish: npm
     uses: Staffbase/gha-workflows/.github/workflows/template_client_build.yml@7a9993c3ebcc73857f3fc05b03014be6f7407230 # unreleased
     permissions:
       contents: write
       id-token: write
     with:
-      # name of the client, used in messages and in the regeneration commit
+      # name of the client, used in messages and in the commit of a release
       name: ${{ matrix.name }}
-      # directory of the client, where its commands run
+      # directory of the client, where its command runs
       working-directory: ${{ matrix.directory }}
-      # optional: command that builds and tests the client, default: none, nothing is built
+      # the one command that checks, generates, builds and tests the client: a mise task, a script, a make target
       build-command: ${{ matrix.build-command }}
       # optional: install the tools of the repository's mise configuration, default: true
       mise: false
-      # optional: command that sets up what mise does not, default: none
-      prepare-command: pnpm install --frozen-lockfile --ignore-scripts
-      # optional: command that tells whether the client is up to date, default: none, always regenerate
-      check-command: ${{ matrix.check-command }}
-      # optional: command that regenerates the client, default: none
-      gen-command: ${{ matrix.gen-command }}
-      # optional: git pathspecs of committed generated sources, default: none, nothing is committed
-      generated-paths: ${{ matrix.generated-paths }}
       # optional: registry format the client is published in, npm or gradle, default: none, nothing is published
       publish: ${{ matrix.publish }}
       # optional: package that is published, default: the name in package.json (npm), none (gradle)
@@ -356,8 +342,8 @@ jobs:
       gradle-version-property: pkgVersion
       # optional: version of a release, default: none, a build that writes no version
       version: ${{ inputs.version }}
-      # optional: command that prints the version the sources hold, default: none, a build that is no release is versioned by its commit SHA
-      version-command: yq '.info.version' ../../api/openapi.yaml
+      # optional: command that prints the version the sources hold, a line for every place it is kept in, default: none, a build that is no release is versioned by its commit SHA; a release needs it
+      version-command: ${{ matrix.version-command }}
       # optional: branch the commit of a release is brought to, default: the default branch
       release-branch: release-1.x
       # optional: prefix of the release tag, default: <working-directory>/v
@@ -371,7 +357,7 @@ jobs:
       # optional: GONOSUMDB for commands that resolve Go modules, default: none
       gonosumdb: github.com/<your-org>/*
     secrets:
-      # optional: GitHub App, so a regeneration commit pushed to a branch triggers CI, and the commit of a release gets onto a protected branch
+      # optional: GitHub App, so the commit of a release gets onto a protected branch
       client-id: ${{ <your-client-id> }}
       private-key: ${{ <your-private-key> }}
       # optional: GOPROXY for commands that resolve Go modules

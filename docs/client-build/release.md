@@ -17,9 +17,11 @@ A release is the only build that writes a version. It writes it into the sources
 
 | Where | Written by | Read by |
 | ----- | ---------- | ------- |
-| the spec, `info.version` | `gen-command` | `version-command`, the generators |
-| a version file of the client, like `version.go` or `version.ts` | `gen-command`, usually the generator | code that uses the client |
-| the module path of a Go client, `/v2` from major version 2 on | `gen-command` | Go |
+| the spec, `info.version` | `build-command` | `version-command`, the generators |
+| a file of the client, like `VERSION`, `package.json` or `gradle.properties` | `build-command` | `version-command`, the package manager, code that uses the client |
+| the module path of a Go client, `/v2` from major version 2 on | `build-command` | Go |
+
+The version has to be in the spec and in the file of the client, both. `version-command` prints it once for each, and a release cannot do without that command: nothing else shows that the version is in the sources.
 
 ## What happens
 
@@ -37,38 +39,104 @@ after:    main:  A ── B ── X ── Y               the sources hold 1.5
 | # | Step | What it does |
 | - | ---- | ------------ |
 | 1 | Checkout | The commit of the release, `X`. |
-| 2 | Tools | The mise configuration of the repository, then `prepare-command`. Read access to Artifact Registry. |
-| 3 | Compare | `version-command` prints `1.4.0`, the release is `1.5.0`: the client is regenerated, whatever `check-command` would say. |
-| 4 | Regenerate | `gen-command`, with `RELEASE=true` and `VERSION=1.5.0`. It writes the version. |
-| 5 | Verify | `version-command` has to print `1.5.0` now, and a file in `generated-paths` has to have changed. Otherwise the release stops here, before anything is built. |
-| 6 | Commit | `Y`: `Release client <name> 1.5.0`, on top of `X`. Not pushed yet. |
+| 2 | Tools | The mise configuration of the repository. Read access to Artifact Registry. |
+| 3 | First run | `build-command` as any other build of `X`: `RELEASE=false`, `VERSION=1.4.0-<sha of X>`. It has to leave the checkout as `X` has it. Sources that are out of date stop the release here, before it wrote anything. |
+| 4 | Second run | `build-command` as the release: `RELEASE=true`, `VERSION=1.5.0`. It writes the version into the spec and into the file of the client, and generates again. |
+| 5 | Commit | `Y`: `Release client <name> 1.5.0`, on top of `X`, with everything the second run changed. Not pushed yet. |
+| 6 | Verify | `Y` has to hold `1.5.0` in every place `version-command` prints. Otherwise `Y` is undone and the release stops. |
 | 7 | Tag check | The tag of the client, `<working-directory>/v1.5.0`, must be free or already name `Y`. |
-| 8 | Build | `build-command`, with `VERSION=1.5.0`, `SHA` and `RELEASE=true`. |
-| 9 | Publish | npm and Gradle: published as `1.5.0`. npm puts a stable version on `latest`. Go: nothing is uploaded. |
-| 10 | Tag | The tag of the client is pushed and names `Y`. For Go this is the publish. |
-| 11 | Land | `Y` is brought onto the branch the release was cut from (`release-branch`, default: the default branch). |
+| 8 | Publish | npm and Gradle: published as `1.5.0`. npm puts a stable version on `latest`. Go: nothing is uploaded. |
+| 9 | Tag | The tag of the client is pushed and names `Y`. For Go this is the publish. |
+| 10 | Land | `Y` is brought onto the branch the release was cut from (`release-branch`, default: the default branch). |
 
-Steps 1 to 8 leave nothing behind when they fail. The order of 9 to 11 is on purpose: the tag says the version is out, so it comes after the publish, and the branch comes last, so a branch that refuses the push cannot stop a release.
+Steps 1 to 7 leave nothing behind when they fail. The order of 8 to 10 is on purpose: the tag says the version is out, so it comes after the publish, and the branch comes last, so a branch that refuses the push cannot stop a release.
 
-### A gen command that writes the version
+### Why the command runs twice
+
+`Y` is made by the build and seen by no review. It may hold the version of the release and what follows from it, and nothing else. The first run shows that: a build of `X` that leaves the checkout alone has sources that are up to date, so what the second run changes is what the version changes. Sources that were out of date when the release was cut would otherwise go into `Y` and into the published client.
+
+So a command writes only where `RELEASE` is `true`, and a release takes two builds.
+
+### How the version and the command look
+
+The version of the last release, here `1.4.0`, stands in the spec and in one file of the client. The paths are examples: the workflow reads none of them, the two commands of the caller do.
+
+The spec, `api/openapi.yaml` (an AsyncAPI spec keeps it in the same key):
 
 ```yml
-      version-command: yq '.info.version' ../../api/openapi.yaml
-      gen-command: |
-        if [ "$RELEASE" = true ]; then
-          yq -i ".info.version = \"$VERSION\"" ../../api/openapi.yaml
-        fi
-        go generate ./...
-      # the spec and the client: everything the release writes has to be listed
-      generated-paths: api/openapi.yaml sdk/go
+info:
+  title: Example API
+  version: 1.4.0
 ```
 
-The generator reads the spec, so the version file of the client follows from it.
+The file of a Go client, `sdk/go/VERSION`:
+
+```text
+1.4.0
+```
+
+The file of an npm client, `sdk/typescript/package.json`:
+
+```json
+{
+  "name": "@<your-scope>/<your-package>",
+  "version": "1.4.0"
+}
+```
+
+The file of a Gradle client, `sdk/kotlin/gradle.properties`:
+
+```properties
+version=1.4.0
+```
+
+| Client | `version-command`, run in the directory of the client |
+| ------ | ----------------------------------------------------- |
+| Go | `yq '.info.version' ../../api/openapi.yaml; cat VERSION` |
+| npm | `yq '.info.version' ../../api/openapi.yaml; jq -r '.version' package.json` |
+| Gradle | `yq '.info.version' ../../api/openapi.yaml; sed -n 's/^version=//p' gradle.properties` |
+
+The command is one task of the repository, here a mise task. The same task runs on a laptop, where `RELEASE` is not set:
+
+```toml
+[tasks."client:go"]
+description = "Generates, builds and tests the Go client. A release also writes its version"
+dir = "{{config_root}}/sdk/go"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [ "${RELEASE:-false}" = true ]; then
+  yq -i ".info.version = \"${VERSION}\"" ../../api/openapi.yaml
+  printf '%s\n' "${VERSION}" > VERSION
+fi
+go generate ./...
+go build ./... && go vet ./... && go test ./...
+'''
+```
+
+```yml
+      build-command: mise run client:go
+      version-command: yq '.info.version' ../../api/openapi.yaml; cat VERSION
+```
+
+An npm client writes its file with `npm pkg set "version=${VERSION}"`, a Gradle client with `sed -i.bak "s/^version=.*/version=${VERSION}/" gradle.properties && rm gradle.properties.bak`.
+
+The commit `Y` of release `1.5.0` then changes exactly these lines, and what is generated from them:
+
+```diff
+ # api/openapi.yaml
+-  version: 1.4.0
++  version: 1.5.0
+ # sdk/go/VERSION
+-1.4.0
++1.5.0
+```
 
 Before the first release:
 
-- The sources already hold a version that `version-command` can print, for example `info.version: 0.0.0` in the spec.
-- Every path in `generated-paths` matches a file. A version file the release is going to write is committed once by hand.
+- The sources already hold a version in every place `version-command` prints, for example `0.0.0`.
+- The file of the client is committed, and so are generated sources that are meant to be: the first run of a release leaves nothing new behind.
 
 ### Why the client has a tag of its own
 
@@ -113,21 +181,22 @@ Every build of `main` and of a pull request now reads `1.5.0`.
 
 ## A major version of a Go client
 
-From major version 2 on, Go wants the module path to end in `/v2`, in `go.mod` and in every import of the module's own packages. Nobody knows before the release whether it is a major, so the release writes it:
+From major version 2 on, Go wants the module path to end in `/v2`, in `go.mod` and in every import of the module's own packages. Nobody knows before the release whether it is a major, so the release writes it, in the task of the client:
 
-```yml
-      gen-command: |
-        if [ "$RELEASE" = true ]; then
-          yq -i ".info.version = \"$VERSION\"" ../../api/openapi.yaml
-          major="${VERSION%%.*}"
-          if [ "$major" -ge 2 ]; then
-            old="$(go list -m)"
-            new="$(printf %s "$old" | sed -E 's#/v[0-9]+$##')/v${major}"
-            go mod edit -module "$new"
-            OLD="$old" NEW="$new" find . -name '*.go' -exec perl -pi -e 's#"\Q$ENV{OLD}\E(/|")#"$ENV{NEW}$1#g' {} +
-          fi
-        fi
-        go generate ./...
+```bash
+if [ "${RELEASE:-false}" = true ]; then
+  yq -i ".info.version = \"${VERSION}\"" ../../api/openapi.yaml
+  printf '%s\n' "${VERSION}" > VERSION
+  major="${VERSION%%.*}"
+  if [ "${major}" -ge 2 ]; then
+    old="$(go list -m)"
+    new="$(printf %s "$old" | sed -E 's#/v[0-9]+$##')/v${major}"
+    go mod edit -module "$new"
+    OLD="$old" NEW="$new" find . -name '*.go' -exec perl -pi -e 's#"\Q$ENV{OLD}\E(/|")#"$ENV{NEW}$1#g' {} +
+  fi
+fi
+go generate ./...
+go build ./... && go vet ./... && go test ./...
 ```
 
 | Release | What the release writes | Consumer |
@@ -145,14 +214,17 @@ A fix release of an older line is cut from its own branch. It is published and t
 
 | Case | Result | What to do |
 | ---- | ------ | ---------- |
-| `gen-command` does not write the version | fails at step 5, nothing is built or published | write `VERSION` where `version-command` reads it |
-| the version file is not in `generated-paths` | fails at step 5 | add it |
+| there is no `version-command` | fails at the inputs, nothing runs | pass it |
+| the sources are out of date at `X` | fails at step 3, nothing is written | regenerate in a pull request and release that commit |
+| the spec and the file of the client hold different versions at `X` | fails before step 3 | bring them in line in a pull request |
+| the command writes no version, or only into one of the places | fails at step 6, `Y` is undone, nothing is published | write `VERSION` in every place `version-command` reads |
+| the version is written to a file that git ignores | fails at step 6: `Y` does not hold it | commit the file |
 | the tag of the client names another commit | fails at step 7: the version was used for other code | release a new version |
-| the build or the publish fails | no tag, nothing on the branch | fix and rerun |
+| the publish fails | no tag, nothing on the branch | fix and rerun |
 | the run is repeated | the same commit `Y` again, the publish is skipped, the tag and the branch already have it | nothing |
-| the branch refuses the push | the job fails at step 11; the client is published and tagged | give the checkout a token that may bypass the protection and rerun, or merge the tag of the client by hand, with a merge commit |
-| `Y` conflicts with what the branch gained | the job fails at step 11, the branch is left alone | merge the tag of the client by hand and resolve the conflict |
+| the branch refuses the push | the job fails at step 10; the client is published and tagged | give the checkout a token that may bypass the protection and rerun, or merge the tag of the client by hand, with a merge commit |
+| `Y` conflicts with what the branch gained | the job fails at step 10, the branch is left alone | merge the tag of the client by hand and resolve the conflict |
 
-The commit `Y` takes its dates from `X`, so a rerun arrives at the same commit and finds its tag. A generator whose output differs from run to run breaks that: the rerun stops at step 7.
+The commit `Y` takes its dates from `X`, so a rerun arrives at the same commit and finds its tag. A generator whose output differs from run to run cannot be released: its first run already leaves the sources changed, and the release stops at step 3.
 
 Until `Y` is on the branch, the builds of the branch keep the version of the release before.

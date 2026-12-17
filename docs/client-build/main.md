@@ -36,15 +36,13 @@ main:   X ── Y ── C ── D ── X' ── Y' ── E
 | # | Step | What it does |
 | - | ---- | ------------ |
 | 1 | Checkout | The branch. |
-| 2 | Tools | The mise configuration of the repository, then `prepare-command`. Read access to Artifact Registry. |
-| 3 | Check | `check-command`: exit 0 means the client is up to date. |
-| 4 | Regenerate | `gen-command`, with `RELEASE=false` and no `VERSION`. It writes no version. |
-| 5 | Commit | Normally nothing: the pull request build already committed the regenerated sources. What still differs is committed as `Regenerate client <name>` and pushed to the branch. |
-| 6 | Version | `version-command`, plus the SHA of the commit. |
-| 7 | Build | `build-command`, with `VERSION`, `SHA` and `RELEASE=false`. |
-| 8 | Publish | npm and Gradle: published under the version, npm on the dist-tag `dev`. Go: nothing is uploaded. |
+| 2 | Tools | The mise configuration of the repository. Read access to Artifact Registry. |
+| 3 | Version | `version-command`, plus the SHA of the commit. |
+| 4 | Build | `build-command`, with `VERSION`, `SHA` and `RELEASE=false`. It writes no version. |
+| 5 | Clean check | The checkout has to be as the commit has it, files that git ignores aside. |
+| 6 | Publish | npm and Gradle: published under the version, npm on the dist-tag `dev`. Go: nothing is uploaded. |
 
-No tag is created.
+The build commits nothing and pushes nothing, so a protected branch is no obstacle. No tag is created.
 
 npm builds of `main` and of pull requests share the dist-tag `dev` by default. A caller that wants to tell them apart passes its own:
 
@@ -66,7 +64,7 @@ For Go the version comes from git, not from the build: Go takes the newest clien
 
 | Case | Result |
 | ---- | ------ |
-| the sources differ and the branch is protected | the build fails: the push is refused. Regenerate in a pull request. |
-| the sources differ and the branch gained a commit while the build ran | the build fails; the run of the newer commit builds that state |
-| `version-command` prints no semantic version | the build fails at the version step, nothing is published |
+| generated sources that are committed are out of date, for example after a pull request that was merged without the dev label | the build fails at step 5 and lists the files. Regenerate in a pull request. A release from that commit fails the same way |
+| the spec and the version file hold different versions | the build fails at step 3, nothing is built |
+| `version-command` prints no semantic version | the build fails at step 3, nothing is published |
 | the last release did not reach the branch | the builds keep the version of the release before, until its commit is merged, see [release](release.md#what-can-go-wrong) |
