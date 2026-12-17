@@ -376,8 +376,8 @@ jobs:
       # optional: files which should be updated for prod
       gitops-prod: |-
         your files
-      # optional: defines the github runner for the gitops step if (e.g. ubuntu-24.04-arm for arm builds), default: ubuntu-24.04
-      runs-on: ubuntu-24.04-arm
+      # optional: CPU cores of the build runner, 0 (standard ubuntu-26.04), 8 or 16 (ubuntu-26.04-8core / -16core); multi-arch builds arm64 on the -arm twin, default: 0
+      runner-cores: 8
       # optional: build linux/amd64 and linux/arm64 natively via a job matrix and merge them into one multi-arch image, default: false
       multi-arch: true
       # optional: base name of the artifact carrying the per-arch digests, only change it when building more than one multi-arch image in a workflow, default: docker-digests
