@@ -14,7 +14,7 @@ on:
         type: string
         default: ''
       clients:
-        description: 'The clients of the repository, as the JSON list the Client Build template takes: one entry per client, with name, working-directory and build-command. Empty builds no client.'
+        description: 'The clients of the repository, as the YAML list the Client Build template takes: one entry per client, with name, working-directory and build-command. Empty builds no client.'
         required: false
         type: string
         default: ''
