@@ -29,15 +29,10 @@ on:
         type: boolean
         default: false
       bump-label:
-        description: 'Fail a pull request that does not carry exactly one of the labels major, minor, patch. true or false; empty turns it on when clients is given, because the labels decide the version of the next release, which is the version of the clients.'
+        description: 'Fail a pull request that does not carry exactly one of the labels major, minor, patch.'
         required: false
-        type: string
-        default: ''
-      clients:
-        description: 'The clients of the repository, as the JSON list the Client Build template takes. A pull request with the label clients gets a build of every client, published as <version in its sources>-<sha>; without the label each client runs its check-command.'
-        required: false
-        type: string
-        default: ''
+        type: boolean
+        default: false
     secrets:
       client-id:
         description: 'Client ID of the GitHub App. Empty uses the STAFFBASE_ACTIONS_CLIENT_ID variable.'
@@ -45,22 +40,19 @@ on:
       private-key:
         description: 'Private key of the GitHub App. Empty uses the STAFFBASE_ACTIONS_PRIVATE_KEY secret, which needs secrets: inherit.'
         required: false
-      goproxy:
-        description: 'GOPROXY for the build of a Go client.'
-        required: false
 
 jobs:
   # A caller that turns nothing on has most likely lost its inputs. Fail instead of doing nothing.
   nothing-enabled:
     name: nothing enabled
-    if: ${{ !inputs.autodev && !inputs.dependabot && inputs.bump-label != 'true' && inputs.clients == '' }}
+    if: ${{ !inputs.autodev && !inputs.dependabot && !inputs.bump-label }}
     runs-on: ubuntu-slim
     permissions: {}
 
     steps:
       - name: Fail
         run: |
-          echo "::error::No block enabled: set autodev, dependabot, bump-label or clients."
+          echo "::error::No block enabled: set autodev, dependabot or bump-label."
           exit 1
 
   # The template decides by itself which events it acts on: a push, the dev label, a closed pull request.
@@ -93,15 +85,14 @@ jobs:
       client_id: ${{ secrets.client-id || vars.STAFFBASE_ACTIONS_CLIENT_ID }}
       private_key: ${{ secrets.private-key || secrets.STAFFBASE_ACTIONS_PRIVATE_KEY }}
 
-  # The labels decide the version of the next release, and with it the version of the clients,
-  # so a pull request must name one.
+  # The labels decide the version of the next release, so a pull request must name one.
   # Runs on every pull request event that can change the labels or the head commit, because a
   # required check is evaluated per commit. A merge queue checks the merge group: the labels were
   # checked on the pull request, so the job passes there. A Dependabot pull request is a patch.
   bump-label:
     name: bump label
     if: >-
-      (inputs.bump-label == 'true' || (inputs.bump-label == '' && inputs.clients != '')) &&
+      inputs.bump-label &&
       (github.event_name == 'merge_group' ||
        (github.event_name == 'pull_request' && github.event.action != 'closed'))
     runs-on: ubuntu-slim
@@ -118,22 +109,3 @@ jobs:
             echo "::error::Set exactly one of the labels major, minor, patch on this pull request (found ${count})."
             exit 1
           fi
-
-  # Without the label clients each client runs its check-command. With it every client is built
-  # from the head of the pull request and published as <version in its sources>-<sha>, again on
-  # every push while the label is on. No version is written and nothing is tagged: that is a
-  # release, and it comes from the CD template.
-  clients:
-    name: clients
-    if: inputs.clients != '' && github.event_name == 'pull_request' && github.event.action != 'closed'
-    permissions:
-      contents: write
-      id-token: write
-    uses: ./.github/workflows/template_client_build.yml
-    with:
-      clients: ${{ inputs.clients }}
-      gonosumdb: ${{ vars.GONOSUMDB }}
-    secrets:
-      client-id: ${{ secrets.client-id || vars.STAFFBASE_ACTIONS_CLIENT_ID }}
-      private-key: ${{ secrets.private-key || secrets.STAFFBASE_ACTIONS_PRIVATE_KEY }}
-      goproxy: ${{ secrets.goproxy }}

@@ -140,7 +140,7 @@ Anything else delivers nothing: a pull request, another branch, a tag that is no
 
 The service block is on when a service names an `image`, or with `service: true`, which ships one image named after the repository from `./Dockerfile`. Each image is built with the build args `VERSION`, `REVISION` and `BRANCH`; `VERSION` is the version of the release on a release and `<stream>-<sha>` for `dev` and `main`. A release retags the image built from the same commit on `main`, so production runs what stage ran; `retag: false` builds it again. The release draft needs `.github/release-drafter.yml`, and publishing it is what starts a release.
 
-The service, its spec and its clients have one version, and it is a semantic version, for example `1.7.0`. Only a release has a version of its own. The release draft resolves it from the labels `major`, `minor` and `patch` of the pull requests merged since the last release, as the release-drafter configuration of the repository says. On a release every client is built with the version of the release, published and tagged `<working-directory>/v1.7.0`, and the commits that hold the version are brought to the main branch. A build from `main` writes no version. `clients` is the list the Client Build template takes, and that template decides how a client is built, published and tagged. The Pull Request template builds the clients of a pull request and checks the labels.
+The service, its spec and its clients have one version, and it is a semantic version, for example `1.7.0`. Only a release has a version of its own. The release draft resolves it from the labels `major`, `minor` and `patch` of the pull requests merged since the last release, as the release-drafter configuration of the repository says. On a release every client is built with the version of the release, published and tagged `<working-directory>/v1.7.0`, and the commits that hold the version are brought to the main branch. A build from `main` writes no version. `clients` is the list the Client Build template takes, and that template decides how a client is built, published and tagged. The CI template checks and builds the clients of a pull request, and the Pull Request template checks the labels.
 
 The calling job must grant the permissions below. The organization's secrets and variables (GitHub App, TechDocs storage, Jira) are read by name, which needs `secrets: inherit`.
 
@@ -612,13 +612,11 @@ jobs:
 ### Pull Request
 
 <details>
-<summary>The action bundles what reacts to a pull request: AutoDev, the Dependabot auto-merge, a check for the version bump label and dev builds of the client libraries.</summary>
+<summary>The action bundles what reacts to a pull request: AutoDev, the Dependabot auto-merge and a check for the version bump label.</summary>
 
-Every block is off unless its input is given, and the workflow fails when nothing is enabled. Each block decides by itself which events it acts on, so the caller passes all of them on. Without `client-id` and `private-key` the GitHub App is read from the `STAFFBASE_ACTIONS_CLIENT_ID` variable and the `STAFFBASE_ACTIONS_PRIVATE_KEY` secret, which needs `secrets: inherit`.
+Every block is off unless its input is `true`, and the workflow fails when nothing is enabled. Each block decides by itself which events it acts on, so the caller passes all of them on. Without `client-id` and `private-key` the GitHub App is read from the `STAFFBASE_ACTIONS_CLIENT_ID` variable and the `STAFFBASE_ACTIONS_PRIVATE_KEY` secret, which needs `secrets: inherit`.
 
-`bump-label` fails a pull request that does not carry exactly one of the labels `major`, `minor` and `patch`. Its check is named `pull-request / bump label`. It is on by itself when `clients` is given, because those labels decide the version of the next release, which is the version of the clients; `bump-label: false` turns it off.
-
-`clients` is the list the Client Build template takes. A pull request without the label `clients` runs the `check-command` of each client. With the label every client is built and published as `<version in its sources>-<sha>`, and again on every push while the label is on. It needs `contents: write` and `id-token: write`. The releases of the clients come from the CD template.
+`bump-label` fails a pull request that does not carry exactly one of the labels `major`, `minor` and `patch`. Its check is named `pull-request / bump label`.
 
 ```yml
 name: Pull Request
@@ -637,8 +635,7 @@ jobs:
   pull-request:
     uses: Staffbase/gha-workflows/.github/workflows/template_pull_request.yml@7a9993c3ebcc73857f3fc05b03014be6f7407230 # v20.9.0
     permissions:
-      contents: write
-      id-token: write
+      contents: read
     with:
       # optional: merge pull requests that carry the dev label into the dev branch (default: false)
       autodev: true
@@ -650,25 +647,13 @@ jobs:
       dependabot-update-types: patch
       # optional: merge Dependabot pull requests with admin rights instead of waiting for auto-merge (default: false)
       dependabot-force: true
-      # optional: the clients of the repository, as the JSON list the Client Build template takes (default: none)
-      clients: |
-        [
-          {
-            "name": "go",
-            "working-directory": "sdk/go",
-            "build-command": "mise run client:go",
-            "check-command": "mise run client:go:check"
-          }
-        ]
-      # optional: fail a pull request without exactly one of the labels major, minor, patch (default: true when clients is given, otherwise false)
-      bump-label: false
+      # optional: fail a pull request without exactly one of the labels major, minor, patch (default: false)
+      bump-label: true
     secrets:
       # optional: client id of the GitHub App for authentication
       client-id: ${{ <your-client-id> }}
       # optional: private key of the GitHub App
       private-key: ${{ <your-private-key> }}
-      # optional: GOPROXY for the build of a Go client
-      goproxy: ${{ <your-goproxy> }}
 ```
 
 </details>
@@ -1088,7 +1073,17 @@ jobs:
 <details>
 <summary>One workflow file for a repository that calls the CI, the CD and the Pull Request template.</summary>
 
-The triggers are the union of what the templates need, and the `if` of each job keeps it to its own events: a label click or a closed pull request starts no CI, a push to `dev` and a release deliver without running CI again, and a merge to `main` delivers only after CI passed. `services` and `clients` are each written once and shared through a YAML anchor. `secrets: inherit` hands the organization's secrets to the templates, so the file names none of them.
+What happens to a service with two clients, event by event:
+
+| Event | CI | CD | Pull Request |
+| --- | --- | --- | --- |
+| pull request, a push to it | lint, test, scan; each client runs its `check-command` | | AutoDev, Dependabot, bump label |
+| the label `clients` is set, and every push while it is on | lint, test, scan; every client is built and published as `<version in its sources>-<sha>` | | bump label |
+| merge to `main` | lint, test, scan | images, release draft, every client built and published as `<version in its sources>-<sha>`, TechDocs | |
+| push to `dev` | | images | |
+| release published | | image retagged with the version; every client built with the version of the release, published, tagged, and the commits brought to `main` | |
+
+The triggers are the union of what the templates need, and the `if` of each job keeps it to its own events: a label click or a closed pull request starts no CI, except the click that sets the label `clients`, which builds the clients, a push to `dev` and a release deliver without running CI again, and a merge to `main` delivers only after CI passed. `services` and `clients` are each written once and shared through a YAML anchor. `secrets: inherit` hands the organization's secrets to the templates, so the file names none of them.
 
 ```yml
 name: Workflow
@@ -1108,15 +1103,18 @@ on:
 
 jobs:
   ci:
-    # code events only: a pull request, the merge queue, a push to main
+    # code events only: a pull request, the merge queue, a push to main. Of the label events
+    # only the one that sets the label clients: it builds the clients.
     if: >-
       github.event_name == 'merge_group' ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'pull_request' &&
-       !contains(fromJSON('["labeled", "unlabeled", "closed"]'), github.event.action))
+       (!contains(fromJSON('["labeled", "unlabeled", "closed"]'), github.event.action) ||
+        (github.event.action == 'labeled' && github.event.label.name == 'clients')))
     uses: Staffbase/gha-workflows/.github/workflows/template_ci.yml@7a9993c3ebcc73857f3fc05b03014be6f7407230 # v20.9.0
     permissions:
-      contents: read
+      # write for the client builds; read without clients
+      contents: write
       id-token: write
     secrets: inherit
     with:
@@ -1130,6 +1128,28 @@ jobs:
       tools: mise
       lint: mise run lint
       test: mise run test
+      sonar: true
+      coverage: coverage.out
+      # pull request: checked, and with the label clients built and published as <version>-<sha>
+      clients: &clients |
+        [
+          {
+            "name": "go",
+            "working-directory": "sdk/go",
+            "build-command": "mise run client:go",
+            "check-command": "mise run client:go:check",
+            "version-command": "yq '.info.version' ../../api/openapi.yaml; grep . VERSION"
+          },
+          {
+            "name": "typescript",
+            "working-directory": "sdk/typescript",
+            "build-command": "mise run client:typescript",
+            "check-command": "mise run client:typescript:check",
+            "version-command": "yq '.info.version' ../../api/openapi.yaml; jq -r '.version' package.json",
+            "ecosystem": "npm",
+            "exclude": "sdk/typescript/node_modules"
+          }
+        ]
 
   cd:
     needs: ci
@@ -1146,16 +1166,8 @@ jobs:
     secrets: inherit
     with:
       services: *services
-      clients: &clients |
-        [
-          {
-            "name": "go",
-            "working-directory": "sdk/go",
-            "build-command": "mise run client:go",
-            "check-command": "mise run client:go:check",
-            "version-command": "grep . VERSION"
-          }
-        ]
+      # main: built and published as <version>-<sha>. release: the version of the release
+      clients: *clients
       docs: true
 
   pull-request:
@@ -1163,13 +1175,13 @@ jobs:
     if: contains(fromJSON('["pull_request", "merge_group", "push"]'), github.event_name)
     uses: Staffbase/gha-workflows/.github/workflows/template_pull_request.yml@7a9993c3ebcc73857f3fc05b03014be6f7407230 # v20.9.0
     permissions:
-      contents: write
-      id-token: write
+      contents: read
     secrets: inherit
     with:
       autodev: true
       dependabot: true
-      clients: *clients
+      # the labels major, minor, patch decide the version of the next release
+      bump-label: true
 ```
 
 </details>
