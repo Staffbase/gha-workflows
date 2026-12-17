@@ -123,6 +123,90 @@ jobs:
 
 </details>
 
+### CD
+
+<details>
+<summary>The action can be used to deliver what a repository ships: the images of its services, the release draft, its client libraries, its TechDocs and the Jira annotation of a release.</summary>
+
+Every block is off unless its input is given, and the workflow fails when nothing is enabled. The event decides what a run delivers:
+
+| Event | Delivered |
+| --- | --- |
+| push to `dev` | images, tagged `dev-<timestamp>-<sha>` |
+| push to `main` | images, tagged `main-<timestamp>-<sha>`; the release draft; a build of every client, published as `<version in its sources>-<sha>`; TechDocs |
+| release published | the image of that commit, retagged with the version; every client at the version of the release; the Jira annotation |
+
+Anything else delivers nothing: a pull request, another branch, a tag that is not a service release. The template lints and tests nothing; let its job wait for the CI job with `needs`.
+
+The service block is on when a service names an `image`, or with `service: true`, which ships one image named after the repository from `./Dockerfile`. Each image is built with the build args `VERSION`, `REVISION` and `BRANCH`; `VERSION` is the version of the release on a release and `<stream>-<sha>` for `dev` and `main`. A release retags the image built from the same commit on `main`, so production runs what stage ran; `retag: false` builds it again. The release draft needs `.github/release-drafter.yml`, and publishing it is what starts a release.
+
+The service, its spec and its clients have one version, and it is a semantic version, for example `1.7.0`. Only a release has a version of its own. The release draft resolves it from the labels `major`, `minor` and `patch` of the pull requests merged since the last release, as the release-drafter configuration of the repository says. On a release every client is built with the version of the release, published and tagged `<working-directory>/v1.7.0`, and the commits that hold the version are brought to the main branch. A build from `main` writes no version. `clients` is the list the Client Build template takes, and that template decides how a client is built, published and tagged. The CI template checks and builds the clients of a pull request, and the Pull Request template checks the labels.
+
+The calling job must grant the permissions below. The organization's secrets and variables (GitHub App, TechDocs storage, Jira) are read by name, which needs `secrets: inherit`.
+
+```yml
+name: CD
+
+permissions: {}
+
+on:
+  push:
+    branches:
+      - main
+      - dev
+  release:
+    types: [published]
+
+jobs:
+  cd:
+    uses: Staffbase/gha-workflows/.github/workflows/template_cd.yml@7a9993c3ebcc73857f3fc05b03014be6f7407230 # v20.9.0
+    permissions:
+      contents: write
+      deployments: write
+      id-token: write
+      pull-requests: read
+    secrets: inherit
+    with:
+      # optional: services of the repository; one image per service that names an image, here with a Dockerfile of its own (default: none)
+      services: |
+        - name: api
+          path: services/api
+          image: shop-api
+        - name: worker
+          path: services/worker
+          image: shop-worker
+          dockerfile: build/worker.Dockerfile
+        - name: lib
+          path: lib
+      # optional: ship the service; true, false, or a map with retag, tag-prefix and multi-arch (default: on when a service names an image, with retag: true, tag-prefix: "", multi-arch: false)
+      service: |
+        retag: false
+        tag-prefix: v
+        multi-arch: true
+      # optional: the clients of the repository, as the YAML list the Client Build template takes (default: none)
+      # each command is a task of the repository, see docs/client-build/tasks.md
+      clients: |
+        - name: go
+          working-directory: sdk/go
+          build-command: mise run client:go
+          version-command: mise run client:go:version
+        - name: typescript
+          working-directory: sdk/typescript
+          build-command: mise run client:typescript
+          version-command: mise run client:typescript:version
+          ecosystem: npm
+      # optional: publish the TechDocs site from the main branch (default: false)
+      docs: true
+      # optional: annotate the Jira issues of a release (default: false)
+      jira: true
+      # optional: branch that is built for stage and that releases are drafted from (default: the default branch of the repository)
+      main-branch: master
+      # optional: branch that is built for dev (default: dev)
+      dev-branch: develop
+```
+
+</details>
+
 ### Chainguard Lockfile Hashes
 
 <details>
@@ -975,6 +1059,119 @@ jobs:
     secrets:
       # required: Upwind client secret, the workflow fails if it or the client id is empty
       upwind-client-secret: ${{ secrets.UPWIND_CLIENT_SECRET }}
+```
+
+</details>
+
+### Workflow
+
+<details>
+<summary>One workflow file for a repository that calls the CI, the CD and the Pull Request template.</summary>
+
+What happens to a service with two clients, event by event:
+
+| Event | CI | CD | Pull Request |
+| --- | --- | --- | --- |
+| pull request, a push to it | lint, test, scan; each client runs its `check-command` | | AutoDev, Dependabot, bump label |
+| the label `clients` is set, and every push while it is on | lint, test, scan; every client is built and published as `<version in its sources>-<sha>` | | bump label |
+| merge to `main` | lint, test, scan | images, release draft, every client built and published as `<version in its sources>-<sha>`, TechDocs | |
+| push to `dev` | | images | |
+| release published | | image retagged with the version; every client built with the version of the release, published, tagged, and the commits brought to `main` | |
+
+The triggers are the union of what the templates need, and the `if` of each job keeps it to its own events: a label click or a closed pull request starts no CI, except the click that sets the label `clients`, which builds the clients, a push to `dev` and a release deliver without running CI again, and a merge to `main` delivers only after CI passed. `services` and `clients` are each written once and shared through a YAML anchor. `secrets: inherit` hands the organization's secrets to the templates, so the file names none of them.
+
+```yml
+name: Workflow
+
+permissions: {}
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled, closed]
+  merge_group:
+  push:
+    branches:
+      - main
+      - dev
+  release:
+    types: [published]
+
+jobs:
+  ci:
+    # code events only: a pull request, the merge queue, a push to main. Of the label events
+    # only the one that sets the label clients: it builds the clients.
+    if: >-
+      github.event_name == 'merge_group' ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'pull_request' &&
+       (!contains(fromJSON('["labeled", "unlabeled", "closed"]'), github.event.action) ||
+        (github.event.action == 'labeled' && github.event.label.name == 'clients')))
+    uses: Staffbase/gha-workflows/.github/workflows/template_ci.yml@7a9993c3ebcc73857f3fc05b03014be6f7407230 # v20.9.0
+    permissions:
+      # write for the client builds; read without clients
+      contents: write
+      id-token: write
+    secrets: inherit
+    with:
+      services: &services |
+        - name: api
+          path: services/api
+          image: shop-api
+        - name: worker
+          path: services/worker
+          image: shop-worker
+      tools: mise
+      lint: mise run lint
+      test: mise run test
+      sonar: true
+      coverage: coverage.out
+      # pull request: checked, and with the label clients built and published as <version>-<sha>
+      # each command is a task of the repository, see docs/client-build/tasks.md
+      clients: &clients |
+        - name: go
+          working-directory: sdk/go
+          build-command: mise run client:go
+          check-command: mise run client:go:check
+          version-command: mise run client:go:version
+        - name: typescript
+          working-directory: sdk/typescript
+          build-command: mise run client:typescript
+          check-command: mise run client:typescript:check
+          version-command: mise run client:typescript:version
+          ecosystem: npm
+          exclude: sdk/typescript/node_modules
+
+  cd:
+    needs: ci
+    # delivery events only; after a green CI, or without CI where it does not run
+    if: >-
+      !cancelled() && needs.ci.result != 'failure' &&
+      contains(fromJSON('["push", "release"]'), github.event_name)
+    uses: Staffbase/gha-workflows/.github/workflows/template_cd.yml@7a9993c3ebcc73857f3fc05b03014be6f7407230 # v20.9.0
+    permissions:
+      contents: write
+      deployments: write
+      id-token: write
+      pull-requests: read
+    secrets: inherit
+    with:
+      services: *services
+      # main: built and published as <version>-<sha>. release: the version of the release
+      clients: *clients
+      docs: true
+
+  pull-request:
+    # pull request events and pushes; nothing to do for a release
+    if: contains(fromJSON('["pull_request", "merge_group", "push"]'), github.event_name)
+    uses: Staffbase/gha-workflows/.github/workflows/template_pull_request.yml@7a9993c3ebcc73857f3fc05b03014be6f7407230 # v20.9.0
+    permissions:
+      contents: read
+    secrets: inherit
+    with:
+      autodev: true
+      dependabot: true
+      # the labels major, minor, patch decide the version of the next release
+      bump-label: true
 ```
 
 </details>

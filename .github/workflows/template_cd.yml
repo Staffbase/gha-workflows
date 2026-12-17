@@ -1,0 +1,196 @@
+name: CD
+
+on:
+  workflow_call:
+    inputs:
+      services:
+        description: 'YAML list of the services of the repository: name, path and, for a service that ships an image, image (optional: dockerfile, context). The same list the CI template takes.'
+        required: false
+        type: string
+        default: ''
+      service:
+        description: 'Ship the service: one image per service that names an image, and the release draft. true, false, or a YAML map with retag, tag-prefix and multi-arch. Empty ships it when a service names an image.'
+        required: false
+        type: string
+        default: ''
+      clients:
+        description: 'The clients of the repository, as the YAML list the Client Build template takes: one entry per client, with name, working-directory and build-command. Empty builds no client.'
+        required: false
+        type: string
+        default: ''
+      docs:
+        description: 'Publish the TechDocs site from the main branch.'
+        required: false
+        type: boolean
+        default: false
+      jira:
+        description: 'Annotate the Jira issues of a release.'
+        required: false
+        type: boolean
+        default: false
+      main-branch:
+        description: 'Branch that is built for stage and that releases are drafted from.'
+        required: false
+        type: string
+        default: ${{ github.event.repository.default_branch }}
+      dev-branch:
+        description: 'Branch that is built for dev.'
+        required: false
+        type: string
+        default: 'dev'
+    secrets:
+      client-id:
+        description: 'Client ID of the GitHub App. Empty uses the STAFFBASE_ACTIONS_CLIENT_ID variable.'
+        required: false
+      private-key:
+        description: 'Private key of the GitHub App. Empty uses the STAFFBASE_ACTIONS_PRIVATE_KEY secret, which needs secrets: inherit.'
+        required: false
+      goproxy:
+        description: 'GOPROXY for the build of a Go client.'
+        required: false
+      docker-build-secrets:
+        description: 'Build secrets for the image builds, one NAME=value per line.'
+        required: false
+      docker-build-secret-files:
+        description: 'Build secret files for the image builds, one NAME=path per line.'
+        required: false
+    outputs:
+      stream:
+        description: 'What this run delivered for: dev, main, release, draft or none.'
+        value: ${{ jobs.plan.outputs.stream }}
+      version:
+        description: 'Version of the release, on a release. Empty for every other run.'
+        value: ${{ jobs.plan.outputs.release-version }}
+
+jobs:
+  # Decides from the inputs and the event what this run delivers, and fails when no block is on.
+  plan:
+    name: plan
+    runs-on: ubuntu-26.04
+    permissions: {}
+
+    outputs:
+      stream: ${{ steps.plan.outputs.stream }}
+      images: ${{ steps.plan.outputs.images }}
+      retag: ${{ steps.plan.outputs.retag }}
+      multi-arch: ${{ steps.plan.outputs.multi-arch }}
+      release-version: ${{ steps.plan.outputs.release-version }}
+      tag-matcher: ${{ steps.plan.outputs.tag-matcher }}
+      run-images: ${{ steps.plan.outputs.run-images }}
+      run-draft: ${{ steps.plan.outputs.run-draft }}
+      run-clients: ${{ steps.plan.outputs.run-clients }}
+      run-docs: ${{ steps.plan.outputs.run-docs }}
+      run-jira: ${{ steps.plan.outputs.run-jira }}
+
+    steps:
+      # TODO: pin to the first release of Staffbase/workflow-actions. The SHA below is a placeholder.
+      - name: Plan
+        id: plan
+        uses: Staffbase/workflow-actions/plan-cd@0000000000000000000000000000000000000000 # v0.0.0
+        with:
+          services: ${{ inputs.services }}
+          service: ${{ inputs.service }}
+          clients: ${{ inputs.clients }}
+          docs: ${{ inputs.docs }}
+          jira: ${{ inputs.jira }}
+          main-branch: ${{ inputs.main-branch || 'main' }}
+          dev-branch: ${{ inputs.dev-branch || 'dev' }}
+
+  # dev and main: build and push. Release: retag the image built from the same commit on main,
+  # unless retag is off. A Dockerfile may take the build args VERSION, REVISION and BRANCH.
+  # VERSION is the version of the release on a release, and <stream>-<sha> for dev and main: only
+  # a release has a version of its own.
+  image:
+    name: image (${{ matrix.image.name }})
+    needs: plan
+    if: needs.plan.outputs.run-images == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJSON(needs.plan.outputs.images) }}
+    permissions:
+      contents: read
+      deployments: write
+      id-token: write
+    uses: ./.github/workflows/template_gitops.yml
+    with:
+      docker-image: ${{ matrix.image.image }}
+      docker-file: ${{ matrix.image.dockerfile }}
+      working-directory: ${{ matrix.image.context }}
+      docker-build-args: |
+        VERSION=${{ needs.plan.outputs.release-version || format('{0}-{1}', needs.plan.outputs.stream, github.sha) }}
+        REVISION=${{ github.sha }}
+        BRANCH=${{ github.ref_name }}
+      docker-disable-retagging: ${{ needs.plan.outputs.retag == 'true' && 'false' || 'true' }}
+      multi-arch: ${{ needs.plan.outputs.multi-arch == 'true' }}
+      multiarch-artifact-name: ${{ matrix.image.artifact }}
+    secrets:
+      docker-build-secrets: ${{ secrets.docker-build-secrets }}
+      docker-build-secret-files: ${{ secrets.docker-build-secret-files }}
+
+  # Keeps one release draft. Its version is a semantic version: the release-drafter configuration
+  # of the repository raises the last one by the labels major, minor, patch of the pull requests
+  # merged since. Publishing it is done by a person, and starts the release stream.
+  draft:
+    name: draft
+    needs: plan
+    if: needs.plan.outputs.run-draft == 'true'
+    permissions:
+      contents: write
+      pull-requests: read
+    uses: ./.github/workflows/template_release_drafter.yml
+    secrets:
+      client_id: ${{ secrets.client-id || vars.STAFFBASE_ACTIONS_CLIENT_ID }}
+      private_key: ${{ secrets.private-key || secrets.STAFFBASE_ACTIONS_PRIVATE_KEY }}
+
+  # Runs before the clients are released: it looks at the tags of the commit, and expects the
+  # service tag to be the only one.
+  jira:
+    name: jira
+    needs: plan
+    if: needs.plan.outputs.run-jira == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/template_jira_tagging.yml
+    with:
+      tag-matcher: ${{ needs.plan.outputs.tag-matcher }}
+    secrets:
+      jira-url: ${{ vars.JIRA_BASEURL || secrets.JIRA_BASEURL }}
+      jira-token: ${{ secrets.JIRA_CHANGELOG_TOKEN }}
+      jira-email: ${{ vars.JIRA_CHANGELOG_EMAIL || secrets.JIRA_CHANGELOG_EMAIL }}
+
+  # main: every client is built from the commit and published as <version in its sources>-<sha>.
+  # Release: every client is built with the version of the release, which is the one version of
+  # the service, its spec and its clients; it is published and tagged, and the commits that hold
+  # the version are brought to the main branch afterwards. How a client is built, published and
+  # tagged is the Client Build template's.
+  clients:
+    name: clients
+    needs: [plan, jira]
+    # jira runs on a release only, and only when it is on; a failed jira must not hold the
+    # clients back.
+    if: ${{ !cancelled() && needs.plan.outputs.run-clients == 'true' }}
+    permissions:
+      contents: write
+      id-token: write
+    uses: ./.github/workflows/template_client_build.yml
+    with:
+      clients: ${{ inputs.clients }}
+      version: ${{ needs.plan.outputs.stream == 'release' && needs.plan.outputs.release-version || '' }}
+      release-branch: ${{ inputs.main-branch }}
+      gonosumdb: ${{ vars.GONOSUMDB }}
+    secrets:
+      client-id: ${{ secrets.client-id || vars.STAFFBASE_ACTIONS_CLIENT_ID }}
+      private-key: ${{ secrets.private-key || secrets.STAFFBASE_ACTIONS_PRIVATE_KEY }}
+      goproxy: ${{ secrets.goproxy }}
+
+  docs:
+    name: docs
+    needs: plan
+    if: needs.plan.outputs.run-docs == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/template_techdocs.yml
+    secrets:
+      azure-account-name: ${{ vars.TECHDOCS_AZURE_ACCOUNT_NAME }}
+      azure-account-key: ${{ secrets.TECHDOCS_AZURE_ACCESS_KEY }}
