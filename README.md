@@ -184,15 +184,16 @@ jobs:
         tag-prefix: v
         multi-arch: true
       # optional: the clients of the repository, as the YAML list the Client Build template takes (default: none)
+      # each command is a task of the repository, see docs/client-build/tasks.md
       clients: |
         - name: go
           working-directory: sdk/go
           build-command: mise run client:go
-          version-command: grep . VERSION
+          version-command: mise run client:go:version
         - name: typescript
           working-directory: sdk/typescript
           build-command: mise run client:typescript
-          version-command: jq -r '.version' package.json
+          version-command: mise run client:typescript:version
           ecosystem: npm
       # optional: publish the TechDocs site from the main branch (default: false)
       docs: true
@@ -1125,17 +1126,18 @@ jobs:
       sonar: true
       coverage: coverage.out
       # pull request: checked, and with the label clients built and published as <version>-<sha>
+      # each command is a task of the repository, see docs/client-build/tasks.md
       clients: &clients |
         - name: go
           working-directory: sdk/go
           build-command: mise run client:go
           check-command: mise run client:go:check
-          version-command: yq '.info.version' ../../api/openapi.yaml; grep . VERSION
+          version-command: mise run client:go:version
         - name: typescript
           working-directory: sdk/typescript
           build-command: mise run client:typescript
           check-command: mise run client:typescript:check
-          version-command: yq '.info.version' ../../api/openapi.yaml; jq -r '.version' package.json
+          version-command: mise run client:typescript:version
           ecosystem: npm
           exclude: sdk/typescript/node_modules
 
