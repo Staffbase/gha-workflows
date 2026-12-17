@@ -241,6 +241,8 @@ A fix release of an older line is cut from its own branch. It is published and t
 | Case | Result | What to do |
 | ---- | ------ | ---------- |
 | a client has no `version-command` | its build fails at the inputs; step 9 stops the release | pass it |
+| a client in the repository root, released from the tag `v1.5.0` | fails at the inputs: the tag of the client would be the tag of the release | give the client a `tag-prefix`, for example `client/v`; a Go module in the root is released from a tag of another name |
+| the release would commit `.npmrc`, `.netrc`, `.env`, `.env.*` or `gha-creds-*.json` | fails after step 4, nothing is committed | let git ignore the file, or do not change it in a release |
 | the tag of the client names a commit of other code | fails at step 2: the version was used before | release a new version |
 | the sources are out of date at `X`, so its build on the branch is red | the release goes through, and `Y` holds what the command regenerated next to the version | release commits whose builds are green |
 | the command writes no version, or only into one of the places | fails at step 6, `Y` is undone | write `VERSION` in every place `version-command` reads |
