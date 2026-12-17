@@ -330,16 +330,18 @@ jobs:
       coverage: coverage.out
       # optional: the clients of the repository, as the YAML list the Client Build template takes;
       # checked on every pull request, built and published with the label clients (default: none)
+      # each command is a task of the repository, see docs/client-build/tasks.md
       clients: |
         - name: go
           working-directory: sdk/go
           build-command: mise run client:go
           check-command: mise run client:go:check
+          version-command: mise run client:go:version
         - name: typescript
           working-directory: sdk/typescript
           build-command: mise run client:typescript
           check-command: mise run client:typescript:check
-          version-command: jq -r '.version' package.json
+          version-command: mise run client:typescript:version
           ecosystem: npm
     secrets:
       # optional: client id of the GitHub App, for the client builds (default: the STAFFBASE_ACTIONS_CLIENT_ID variable)
