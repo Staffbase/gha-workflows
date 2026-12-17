@@ -11,7 +11,7 @@ on:
           build-command (required; the one command that builds the client, for example mise run client:go),
           check-command (the command a pull request without the dev label runs, for example mise run client:go:check. Empty checks nothing),
           version-command (prints the version the sources hold, once for every place it is kept in. A release needs it),
-          publish (npm or gradle. Empty publishes nothing: the client is consumed from the repository, like a Go module),
+          ecosystem (npm or gradle: the registry format the client is published in. Empty publishes nothing: the client is consumed from the repository, like a Go module),
           package (npm: the name, empty reads package.json. gradle: <group>:<artifact>),
           dist-tag (npm; empty means dev for a build that is no release),
           gradle-task (default publish),
@@ -151,11 +151,12 @@ jobs:
       # the same commit, and a branch may move while the run waits. For a pull request it is
       # the commit of the branch and not the merge commit: the version of the build names the
       # commit that was built, and that has to be a commit of the branch.
+      # The checkout keeps its token: a release asks the remote for the tag of the client, and
+      # a private repository answers only with it. The token of this job reads and cannot push.
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          persist-credentials: false
 
       # How the client is checked, generated, built and tested is the one command of its
       # repository. The action only rules on what that command leaves in the checkout:
@@ -167,6 +168,15 @@ jobs:
       #     That the sources were up to date is not asked again: the check of the pull request
       #     and the builds of the branch asked it, with RELEASE false.
       #     The commit stays in this job: the publish job pushes it, under the tag of the client.
+      #
+      # Before a release builds, the action asks whether the client is out already: the tag of
+      # the client is pushed last, after the publish, so a tag on the remote says so. Then
+      # nothing is built: the checkout goes to the commit the tag names, and the job goes on
+      # as if the build had just made that commit. The publish job asks the tag again before it
+      # publishes. That is what makes a rerun safe: a release that failed for one client is run
+      # again, and the clients that are out are left alone, also when a second build of them
+      # would not arrive at the same commit. A tag on a commit of other code stops the
+      # release: the version was used before.
       # TODO: pin to the first release of Staffbase/client-build-action. The SHA below is a placeholder.
       - name: Build Client
         id: client
@@ -254,6 +264,21 @@ jobs:
           working-directory: ${{ matrix.client.working-directory }}
           mise: ${{ inputs.mise }}
 
+      # A release only: is the client out already? The tag of the client is pushed last, after
+      # the publish, so a tag on the remote at the commit of the build says yes, for every
+      # registry alike. Then the publish below is skipped, and the tag step finds its tag in
+      # place. The step creates nothing. A tag at another commit fails it: the version was
+      # used for other code.
+      # TODO: pin to the first release of Staffbase/client-build-action. The SHA below is a placeholder.
+      - name: Client Out Already
+        id: out
+        if: steps.client.outputs.tag != ''
+        uses: Staffbase/client-build-action/tag@0000000000000000000000000000000000000000 # v0.0.0
+        with:
+          tag: ${{ steps.client.outputs.tag }}
+          sha: ${{ steps.client.outputs.sha }}
+          check-only: true
+
       # From here on the job holds the publisher token, so nothing but the publish and the tag
       # follows. A version that is already in the registry is skipped, so a rerun is safe.
       # The version is the one of the build:
@@ -269,12 +294,12 @@ jobs:
       # path only, so what runs with the publisher token is known.
       # TODO: pin to the first release of Staffbase/google-artifact-registry-action. The SHA below is a placeholder.
       - name: Publish Client
-        if: matrix.client.publish != ''
+        if: matrix.client.ecosystem != '' && steps.out.outputs.exists != 'true'
         uses: Staffbase/google-artifact-registry-action/publish@0000000000000000000000000000000000000000 # v0.0.0
         with:
-          ecosystem: ${{ matrix.client.publish }}
+          ecosystem: ${{ matrix.client.ecosystem }}
           working-directory: ${{ matrix.client.working-directory }}
-          version: ${{ (inputs.version == '' && matrix.client.version-command == '' && matrix.client.publish == 'npm' && format('0.0.0-sha-{0}', steps.client.outputs.sha)) || steps.client.outputs.version }}
+          version: ${{ (inputs.version == '' && matrix.client.version-command == '' && matrix.client.ecosystem == 'npm' && format('0.0.0-sha-{0}', steps.client.outputs.sha)) || steps.client.outputs.version }}
           package: ${{ matrix.client.package }}
           dist-tag: ${{ matrix.client.dist-tag || (inputs.version == '' && 'dev' || '') }}
           gradle-task: ${{ matrix.client.gradle-task || 'publish' }}
@@ -368,7 +393,8 @@ jobs:
       # gained commits since the release. Never squashed or rebased: each tag has to stay an
       # ancestor of the branch. A release that was cut from another branch, like a fix of an
       # older line, lands nothing. A commit whose client was not published and tagged is not on
-      # the remote: then this step fails and pushes nothing.
+      # the remote: then this step fails and pushes nothing. The commit of a client that was
+      # out already is among them, under its tag: the branch has it, or gets it now.
       # TODO: pin to the first release of Staffbase/client-build-action. The SHA below is a placeholder.
       - name: Land Clients
         uses: Staffbase/client-build-action/land@0000000000000000000000000000000000000000 # v0.0.0

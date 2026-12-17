@@ -262,9 +262,9 @@ The jobs of a run, in this order:
 | Job | Runs | What it does |
 | --- | ---- | ------------ |
 | Check Client, one per client | a pull request without the `dev-label` | Runs the `check-command` of the client. Nothing is published. |
-| Build Client, one per client | a pull request with the `dev-label`, and every other event | Runs the `build-command` and saves what it built. Holds no token that can publish or push. |
+| Build Client, one per client | a pull request with the `dev-label`, and every other event | Runs the `build-command` and saves what it built. A release first asks whether the tag of the client is on the remote: then the client is out and nothing is built. Holds no token that can publish or push. |
 | Clients Ready | after the builds | Are all clients built? If one is missing, nothing below runs. |
-| Publish Client, one per client | when all clients are built | Publishes the client from what its build saved, and tags a release. Builds nothing again. |
+| Publish Client, one per client | when all clients are built | Publishes the client from what its build saved, and tags a release. Builds nothing again. A release first asks the tag of the client: when it is there, the client is out and nothing is published again. |
 | Land Clients | a release, last | Brings the commits the release made onto `release-branch`, all with one push. |
 
 The publish is all clients or none. The spec has one version, and it must not be out for one client and missing for another because that client failed to build.
@@ -278,7 +278,7 @@ What the commands have to do:
 
 Only a release writes a new version. Its command writes `VERSION` into the sources, into `info.version` of the spec and into a file of the client, and that commit lands on the branch. Every other build reads the version from there with `version-command`, which prints it once for every place it is kept in, and adds its commit. The places have to agree, and a release cannot do without the `version-command`. The [release page](docs/client-build/release.md#how-the-version-and-the-command-look) shows how the version, the command and the version command look.
 
-The client has a tag of its own, next to the tag of the release, for three reasons. The release tag exists before the client is built, so it cannot name what the build changes: the version the release writes into the sources, or the `/v2` a Go module path needs from major version 2 on, which nobody can write before the version is known. Go finds a module in a subdirectory only through a tag `<directory>/v<version>`; for a Go client that tag is the publish. And the tag comes last, after the publish, so it records that the version is out: a release that failed halfway has no tag, and a rerun finds it and has nothing to do.
+The client has a tag of its own, next to the tag of the release, for three reasons. The release tag exists before the client is built, so it cannot name what the build changes: the version the release writes into the sources, or the `/v2` a Go module path needs from major version 2 on, which nobody can write before the version is known. Go finds a module in a subdirectory only through a tag `<directory>/v<version>`; for a Go client that tag is the publish. And the tag comes last, after the publish, so it records that the version is out: a release that failed halfway has no tag, and a rerun asks for the tag before it builds. A client whose tag is there is out, and is neither built nor published nor tagged again.
 
 | Build | `version` | Version of the client | Tag |
 | ----- | --------- | --------------------- | --- |
@@ -321,7 +321,7 @@ jobs:
       # the clients of the repository, one entry each. name, working-directory and build-command are required.
       # optional per client: check-command (default: none, the client is not checked),
       # version-command (default: none, a build that is no release is versioned by its commit SHA; a release needs it),
-      # publish: npm or gradle (default: none, nothing is published), package (default: the name in package.json for npm, none for gradle),
+      # ecosystem: npm or gradle (default: none, nothing is published), package (default: the name in package.json for npm, none for gradle),
       # dist-tag (default: dev for a build that is no release, npm's own choice for a release), gradle-task (default: publish),
       # gradle-version-property (default: version), tag-prefix (default: <working-directory>/v), exclude (default: none)
       clients: |
@@ -340,7 +340,7 @@ jobs:
             "build-command": "mise run client:typescript",
             "check-command": "mise run client:typescript:check",
             "version-command": "yq '.info.version' ../../api/openapi.yaml; jq -r '.version' package.json",
-            "publish": "npm",
+            "ecosystem": "npm",
             "package": "@<your-scope>/<your-package>",
             "dist-tag": "next",
             "exclude": "sdk/typescript/node_modules"
@@ -350,7 +350,7 @@ jobs:
             "working-directory": "sdk/java",
             "build-command": "mise run client:java",
             "version-command": "yq '.info.version' ../../api/openapi.yaml; sed -n 's/^version=//p' gradle.properties | grep .",
-            "publish": "gradle",
+            "ecosystem": "gradle",
             "package": "<your-group>:<your-artifact>",
             "gradle-task": "publishMavenPublicationToGarRepository",
             "gradle-version-property": "pkgVersion"
