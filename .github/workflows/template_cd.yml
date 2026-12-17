@@ -14,7 +14,7 @@ on:
         type: string
         default: ''
       clients:
-        description: 'Client libraries to build: names separated by commas (go, typescript, java), or a YAML map of name to path.'
+        description: 'The clients of the repository, as the JSON list the Client Build template takes: one entry per client, with name, working-directory and build-command. Empty builds no client.'
         required: false
         type: string
         default: ''
@@ -59,8 +59,8 @@ on:
         description: 'What this run delivered for: dev, main, release, draft or none.'
         value: ${{ jobs.plan.outputs.stream }}
       version:
-        description: 'Service version: the released one on a release, otherwise the next one. Empty when the service block is off.'
-        value: ${{ jobs.plan.outputs.release-version || jobs.version.outputs.new_version }}
+        description: 'Version of the release, on a release. Empty for every other run.'
+        value: ${{ jobs.plan.outputs.release-version }}
 
 jobs:
   # Decides from the inputs and the event what this run delivers, and fails when no block is on.
@@ -73,16 +73,12 @@ jobs:
       stream: ${{ steps.plan.outputs.stream }}
       images: ${{ steps.plan.outputs.images }}
       retag: ${{ steps.plan.outputs.retag }}
-      tag-prefix: ${{ steps.plan.outputs.tag-prefix }}
       multi-arch: ${{ steps.plan.outputs.multi-arch }}
       release-version: ${{ steps.plan.outputs.release-version }}
       tag-matcher: ${{ steps.plan.outputs.tag-matcher }}
-      clients: ${{ steps.plan.outputs.clients }}
       run-images: ${{ steps.plan.outputs.run-images }}
-      run-version: ${{ steps.plan.outputs.run-version }}
       run-draft: ${{ steps.plan.outputs.run-draft }}
       run-clients: ${{ steps.plan.outputs.run-clients }}
-      run-bump: ${{ steps.plan.outputs.run-bump }}
       run-docs: ${{ steps.plan.outputs.run-docs }}
       run-jira: ${{ steps.plan.outputs.run-jira }}
 
@@ -100,25 +96,14 @@ jobs:
           main-branch: ${{ inputs.main-branch || 'main' }}
           dev-branch: ${{ inputs.dev-branch || 'dev' }}
 
-  # Next version of the service, YEAR.WEEK.COUNTER: the name of the release draft, and the
-  # version a dev or main image is built with.
-  version:
-    name: version
-    needs: plan
-    if: needs.plan.outputs.run-version == 'true'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/template_release_version.yml
-    with:
-      tag-prefix: ${{ needs.plan.outputs.tag-prefix }}
-
   # dev and main: build and push. Release: retag the image built from the same commit on main,
   # unless retag is off. A Dockerfile may take the build args VERSION, REVISION and BRANCH.
+  # VERSION is the version of the release on a release, and <stream>-<sha> for dev and main: only
+  # a release has a version of its own.
   image:
     name: image (${{ matrix.image.name }})
-    needs: [plan, version]
-    # version does not run on a release, so its result may be skipped, never failed.
-    if: ${{ !cancelled() && needs.plan.outputs.run-images == 'true' && needs.version.result != 'failure' }}
+    needs: plan
+    if: needs.plan.outputs.run-images == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -133,7 +118,7 @@ jobs:
       docker-file: ${{ matrix.image.dockerfile }}
       working-directory: ${{ matrix.image.context }}
       docker-build-args: |
-        VERSION=${{ needs.plan.outputs.release-version || format('{0}{1}', needs.version.outputs.new_version, needs.plan.outputs.stream == 'dev' && '-dev' || '') }}
+        VERSION=${{ needs.plan.outputs.release-version || format('{0}-{1}', needs.plan.outputs.stream, github.sha) }}
         REVISION=${{ github.sha }}
         BRANCH=${{ github.ref_name }}
       docker-disable-retagging: ${{ needs.plan.outputs.retag == 'true' && 'false' || 'true' }}
@@ -143,20 +128,17 @@ jobs:
       docker-build-secrets: ${{ secrets.docker-build-secrets }}
       docker-build-secret-files: ${{ secrets.docker-build-secret-files }}
 
-  # Keeps one release draft named after the next version. Publishing it is done by a person,
-  # and starts the release stream.
+  # Keeps one release draft. Its version is a semantic version: the release-drafter configuration
+  # of the repository raises the last one by the labels major, minor, patch of the pull requests
+  # merged since. Publishing it is done by a person, and starts the release stream.
   draft:
     name: draft
-    needs: [plan, version]
+    needs: plan
     if: needs.plan.outputs.run-draft == 'true'
     permissions:
       contents: write
       pull-requests: read
     uses: ./.github/workflows/template_release_drafter.yml
-    with:
-      name: ${{ needs.plan.outputs.tag-prefix }}${{ needs.version.outputs.new_version }}
-      tag: ${{ needs.plan.outputs.tag-prefix }}${{ needs.version.outputs.new_version }}
-      version: ${{ needs.version.outputs.new_version }}
     secrets:
       client_id: ${{ secrets.client-id || vars.STAFFBASE_ACTIONS_CLIENT_ID }}
       private_key: ${{ secrets.private-key || secrets.STAFFBASE_ACTIONS_PRIVATE_KEY }}
@@ -177,89 +159,30 @@ jobs:
       jira-token: ${{ secrets.JIRA_CHANGELOG_TOKEN }}
       jira-email: ${{ vars.JIRA_CHANGELOG_EMAIL || secrets.JIRA_CHANGELOG_EMAIL }}
 
-  # Release only. The clients keep their own semantic version, never the version of the service:
-  # a release raises it by the highest of the labels major, minor, patch on the pull requests
-  # merged since the last client release. Decided once here, so every client gets the same.
-  bump:
-    name: client bump
-    needs: plan
-    if: needs.plan.outputs.run-bump == 'true'
-    runs-on: ubuntu-26.04
-    permissions:
-      contents: read
-      pull-requests: read
-
-    outputs:
-      bump: ${{ steps.bump.outputs.bump }}
-      pull-requests: ${{ steps.bump.outputs.pull-requests }}
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      # TODO: pin to the first release of Staffbase/workflow-actions. The SHA below is a placeholder.
-      - name: Client Bump
-        id: bump
-        uses: Staffbase/workflow-actions/client-bump@0000000000000000000000000000000000000000 # v0.0.0
-        with:
-          clients: ${{ needs.plan.outputs.clients }}
-
-  # main: a snapshot <prerelease-base>-main.<run> of every client. Release: the next semantic
-  # version of every client, published and tagged on the commit of the service release.
+  # main: every client is built from the commit and published as <version in its sources>-<sha>.
+  # Release: every client is built with the version of the release, which is the one version of
+  # the service, its spec and its clients; it is published and tagged, and the commits that hold
+  # the version are brought to the main branch afterwards. How a client is built, published and
+  # tagged is the Client Build template's.
   clients:
-    name: client (${{ matrix.client.name }})
-    needs: [plan, bump, jira]
-    # bump and jira run on a release only, and jira only when it is on; a failed jira must not
-    # hold the clients back.
-    if: ${{ !cancelled() && needs.plan.outputs.run-clients == 'true' && needs.bump.result != 'failure' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        client: ${{ fromJSON(needs.plan.outputs.clients) }}
+    name: clients
+    needs: [plan, jira]
+    # jira runs on a release only, and only when it is on; a failed jira must not hold the
+    # clients back.
+    if: ${{ !cancelled() && needs.plan.outputs.run-clients == 'true' }}
     permissions:
       contents: write
       id-token: write
     uses: ./.github/workflows/template_client_build.yml
     with:
-      name: ${{ matrix.client.name }}
-      ecosystem: ${{ matrix.client.ecosystem }}
-      working-directory: ${{ matrix.client.working-directory }}
-      tag-prefix: ${{ matrix.client.tag-prefix }}
-      main-branch: ${{ inputs.main-branch || 'main' }}
-      bump: ${{ needs.bump.outputs.bump || 'patch' }}
+      clients: ${{ inputs.clients }}
+      version: ${{ needs.plan.outputs.stream == 'release' && needs.plan.outputs.release-version || '' }}
+      release-branch: ${{ inputs.main-branch }}
       gonosumdb: ${{ vars.GONOSUMDB }}
     secrets:
       client-id: ${{ secrets.client-id || vars.STAFFBASE_ACTIONS_CLIENT_ID }}
       private-key: ${{ secrets.private-key || secrets.STAFFBASE_ACTIONS_PRIVATE_KEY }}
       goproxy: ${{ secrets.goproxy }}
-
-  # Writes the client versions into the notes of the service release, so the link between the
-  # two versions can be read without looking at tags.
-  client-notes:
-    name: client notes
-    needs: [plan, bump, clients]
-    if: ${{ !cancelled() && github.event_name == 'release' && needs.plan.outputs.run-bump == 'true' && needs.clients.result == 'success' }}
-    runs-on: ubuntu-26.04
-    permissions:
-      contents: write
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      # TODO: pin to the first release of Staffbase/workflow-actions. The SHA below is a placeholder.
-      - name: Client Notes
-        uses: Staffbase/workflow-actions/client-notes@0000000000000000000000000000000000000000 # v0.0.0
-        with:
-          clients: ${{ needs.plan.outputs.clients }}
-          bump: ${{ needs.bump.outputs.bump }}
-          pull-requests: ${{ needs.bump.outputs.pull-requests }}
 
   docs:
     name: docs

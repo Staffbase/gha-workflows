@@ -133,22 +133,14 @@ Every block is off unless its input is given, and the workflow fails when nothin
 | Event | Delivered |
 | --- | --- |
 | push to `dev` | images, tagged `dev-<timestamp>-<sha>` |
-| push to `main` | images, tagged `main-<timestamp>-<sha>`; the release draft; a `main` build of every client; TechDocs |
-| release published | the image of that commit, retagged with the version; the next version of every client; the Jira annotation |
-| schedule | the release draft, so its name follows the week |
+| push to `main` | images, tagged `main-<timestamp>-<sha>`; the release draft; a build of every client, published as `<version in its sources>-<sha>`; TechDocs |
+| release published | the image of that commit, retagged with the version; every client at the version of the release; the Jira annotation |
 
 Anything else delivers nothing: a pull request, another branch, a tag that is not a service release. The template lints and tests nothing; let its job wait for the CI job with `needs`.
 
-The service block is on when a service names an `image`, or with `service: true`, which ships one image named after the repository from `./Dockerfile`. Each image is built with the build args `VERSION`, `REVISION` and `BRANCH`. A release retags the image built from the same commit on `main`, so production runs what stage ran; `retag: false` builds it again. The release draft needs `.github/release-drafter.yml`, and publishing it is what starts a release.
+The service block is on when a service names an `image`, or with `service: true`, which ships one image named after the repository from `./Dockerfile`. Each image is built with the build args `VERSION`, `REVISION` and `BRANCH`; `VERSION` is the version of the release on a release and `<stream>-<sha>` for `dev` and `main`. A release retags the image built from the same commit on `main`, so production runs what stage ran; `retag: false` builds it again. The release draft needs `.github/release-drafter.yml`, and publishing it is what starts a release.
 
-Two version schemes, one per artifact:
-
-| Artifact | Version | Release tag |
-| --- | --- | --- |
-| Service image | by date, `YEAR.WEEK.COUNTER`, for example `2026.50.2` | `<tag-prefix>2026.50.2` |
-| Client library | semantic, for example `1.7.0`, never the version of the service | `client/<name>/v1.7.0` |
-
-All clients share one version. A release raises it by the highest of the labels `major`, `minor` and `patch` on the pull requests merged since the last client release, tags the commit of the service release, and adds a line with the client versions to the notes of the service release. Clients are released with `tag-prefix` empty or `v`. A `main` build is `0.0.0-main.<run>`. The Pull Request template builds the clients of a pull request and checks the labels.
+The service, its spec and its clients have one version, and it is a semantic version, for example `1.7.0`. Only a release has a version of its own. The release draft resolves it from the labels `major`, `minor` and `patch` of the pull requests merged since the last release, as the release-drafter configuration of the repository says. On a release every client is built with the version of the release, published and tagged `<working-directory>/v1.7.0`, and the commits that hold the version are brought to the main branch. A build from `main` writes no version. `clients` is the list the Client Build template takes, and that template decides how a client is built, published and tagged. The Pull Request template builds the clients of a pull request and checks the labels.
 
 The calling job must grant the permissions below. The organization's secrets and variables (GitHub App, TechDocs storage, Jira) are read by name, which needs `secrets: inherit`.
 
@@ -164,10 +156,6 @@ on:
       - dev
   release:
     types: [published]
-  schedule:
-    # every Monday and every new year, so the release draft carries the current week
-    - cron: '0 0 * * 1'
-    - cron: '0 0 1 1 *'
 
 jobs:
   cd:
@@ -195,10 +183,23 @@ jobs:
         retag: false
         tag-prefix: v
         multi-arch: true
-      # optional: client libraries, any of go, typescript, java; as a map a client can live outside client/<name> (default: none)
+      # optional: the clients of the repository, as the JSON list the Client Build template takes (default: none)
       clients: |
-        go: api/client/go
-        typescript:
+        [
+          {
+            "name": "go",
+            "working-directory": "sdk/go",
+            "build-command": "mise run client:go",
+            "version-command": "grep . VERSION"
+          },
+          {
+            "name": "typescript",
+            "working-directory": "sdk/typescript",
+            "build-command": "mise run client:typescript",
+            "version-command": "jq -r '.version' package.json",
+            "ecosystem": "npm"
+          }
+        ]
       # optional: publish the TechDocs site from the main branch (default: false)
       docs: true
       # optional: annotate the Jira issues of a release (default: false)
@@ -615,9 +616,9 @@ jobs:
 
 Every block is off unless its input is given, and the workflow fails when nothing is enabled. Each block decides by itself which events it acts on, so the caller passes all of them on. Without `client-id` and `private-key` the GitHub App is read from the `STAFFBASE_ACTIONS_CLIENT_ID` variable and the `STAFFBASE_ACTIONS_PRIVATE_KEY` secret, which needs `secrets: inherit`.
 
-`bump-label` fails a pull request that does not carry exactly one of the labels `major`, `minor` and `patch`. Its check is named `pull-request / bump label`. It is on by itself when `clients` is given, because those labels decide the next version of the clients; `bump-label: false` turns it off.
+`bump-label` fails a pull request that does not carry exactly one of the labels `major`, `minor` and `patch`. Its check is named `pull-request / bump label`. It is on by itself when `clients` is given, because those labels decide the version of the next release, which is the version of the clients; `bump-label: false` turns it off.
 
-`clients` builds the listed client libraries for a pull request that carries the label `clients`, as `0.0.0-dev.<run>`, and again on every push while the label is on. It needs `contents: write` and `id-token: write`. The releases of the clients come from the CD template.
+`clients` is the list the Client Build template takes. A pull request without the label `clients` runs the `check-command` of each client. With the label every client is built and published as `<version in its sources>-<sha>`, and again on every push while the label is on. It needs `contents: write` and `id-token: write`. The releases of the clients come from the CD template.
 
 ```yml
 name: Pull Request
@@ -649,8 +650,16 @@ jobs:
       dependabot-update-types: patch
       # optional: merge Dependabot pull requests with admin rights instead of waiting for auto-merge (default: false)
       dependabot-force: true
-      # optional: client libraries a pull request with the label clients gets a dev build of, any of go, typescript, java, or a map of name to path (default: none)
-      clients: go, typescript
+      # optional: the clients of the repository, as the JSON list the Client Build template takes (default: none)
+      clients: |
+        [
+          {
+            "name": "go",
+            "working-directory": "sdk/go",
+            "build-command": "mise run client:go",
+            "check-command": "mise run client:go:check"
+          }
+        ]
       # optional: fail a pull request without exactly one of the labels major, minor, patch (default: true when clients is given, otherwise false)
       bump-label: false
     secrets:
@@ -1079,7 +1088,7 @@ jobs:
 <details>
 <summary>One workflow file for a repository that calls the CI, the CD and the Pull Request template.</summary>
 
-The triggers are the union of what the templates need, and the `if` of each job keeps it to its own events: a label click or a closed pull request starts no CI, a push to `dev` and a release deliver without running CI again, and a merge to `main` delivers only after CI passed. `services` is written once and shared through a YAML anchor. `secrets: inherit` hands the organization's secrets to the templates, so the file names none of them.
+The triggers are the union of what the templates need, and the `if` of each job keeps it to its own events: a label click or a closed pull request starts no CI, a push to `dev` and a release deliver without running CI again, and a merge to `main` delivers only after CI passed. `services` and `clients` are each written once and shared through a YAML anchor. `secrets: inherit` hands the organization's secrets to the templates, so the file names none of them.
 
 ```yml
 name: Workflow
@@ -1096,9 +1105,6 @@ on:
       - dev
   release:
     types: [published]
-  schedule:
-    - cron: '0 0 * * 1'
-    - cron: '0 0 1 1 *'
 
 jobs:
   ci:
@@ -1130,7 +1136,7 @@ jobs:
     # delivery events only; after a green CI, or without CI where it does not run
     if: >-
       !cancelled() && needs.ci.result != 'failure' &&
-      contains(fromJSON('["push", "release", "schedule"]'), github.event_name)
+      contains(fromJSON('["push", "release"]'), github.event_name)
     uses: Staffbase/gha-workflows/.github/workflows/template_cd.yml@7a9993c3ebcc73857f3fc05b03014be6f7407230 # v20.9.0
     permissions:
       contents: write
@@ -1140,11 +1146,20 @@ jobs:
     secrets: inherit
     with:
       services: *services
-      clients: go, typescript
+      clients: &clients |
+        [
+          {
+            "name": "go",
+            "working-directory": "sdk/go",
+            "build-command": "mise run client:go",
+            "check-command": "mise run client:go:check",
+            "version-command": "grep . VERSION"
+          }
+        ]
       docs: true
 
   pull-request:
-    # pull request events and pushes; nothing to do for a release or the schedule
+    # pull request events and pushes; nothing to do for a release
     if: contains(fromJSON('["pull_request", "merge_group", "push"]'), github.event_name)
     uses: Staffbase/gha-workflows/.github/workflows/template_pull_request.yml@7a9993c3ebcc73857f3fc05b03014be6f7407230 # v20.9.0
     permissions:
@@ -1154,7 +1169,7 @@ jobs:
     with:
       autodev: true
       dependabot: true
-      clients: go, typescript
+      clients: *clients
 ```
 
 </details>
