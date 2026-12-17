@@ -64,7 +64,7 @@ on:
         type: string
         default: ''
       clients:
-        description: 'The clients of the repository, as the JSON list the Client Build template takes. On a pull request each client runs its check-command; with the label clients every client is built and published as <version in its sources>-<sha>. Empty turns the block off. The calling job must grant contents: write.'
+        description: 'The clients of the repository, as the YAML list the Client Build template takes. On a pull request each client runs its check-command; with the label clients every client is built and published as <version in its sources>-<sha>. Empty turns the block off. The calling job must grant contents: write.'
         required: false
         type: string
         default: ''
