@@ -3,16 +3,21 @@ name: Client Build
 on:
   workflow_call:
     inputs:
-      name:
-        description: 'Name of the client, for example go. Used in messages and in the commit of a release.'
-        required: true
-        type: string
-      working-directory:
-        description: 'Directory of the client, where its command runs. It has to exist: no layout is assumed.'
-        required: true
-        type: string
-      build-command:
-        description: 'The one command that builds the client, for example mise run client:go: a mise task, a script or a make target of the repository. It checks, generates, builds and tests; the workflow does not look inside. Run in the working directory, with VERSION, SHA and RELEASE set and read access to Artifact Registry. A build that is no release has to leave the checkout as the commit has it, files that git ignores aside: nothing is committed or pushed. A release runs it twice: first as such a build, then with RELEASE true, where it writes VERSION into the sources.'
+      clients:
+        description: >-
+          The clients of the repository, as a JSON list with one entry per client. Keys of an entry:
+          name (required; for example go, used in messages and in the commit of a release),
+          working-directory (required; where the commands of the client run. It has to exist: no layout is assumed),
+          build-command (required; the one command that builds the client, for example mise run client:go),
+          check-command (the command a pull request without the dev label runs, for example mise run client:go:check. Empty checks nothing),
+          version-command (prints the version the sources hold, once for every place it is kept in. A release needs it),
+          publish (npm or gradle. Empty publishes nothing: the client is consumed from the repository, like a Go module),
+          package (npm: the name, empty reads package.json. gradle: <group>:<artifact>),
+          dist-tag (npm; empty means dev for a build that is no release),
+          gradle-task (default publish),
+          gradle-version-property (default version),
+          tag-prefix (prefix of the tag of a released client; empty means <working-directory>/v),
+          exclude (whitespace-separated paths from the repository root that the publish does not need, for example sdk/typescript/node_modules).
         required: true
         type: string
       mise:
@@ -20,63 +25,28 @@ on:
         required: false
         type: boolean
         default: true
-      publish:
-        description: 'Registry format the client is published in: npm or gradle. Empty publishes nothing: the client is consumed from the repository, like a Go module.'
-        required: false
-        type: string
-        default: ''
-      package:
-        description: 'Package that is published. npm: its name, empty reads package.json. gradle: <group>:<artifact>, needed to skip a version that is already published.'
-        required: false
-        type: string
-        default: ''
-      dist-tag:
-        description: 'npm: dist-tag the version is published to. Empty means dev for a build that is no release. For a release, empty leaves it to npm: a stable version goes to latest, and a prerelease like 1.4.0-rc.1 has to name its dist-tag.'
-        required: false
-        type: string
-        default: ''
-      gradle-task:
-        description: 'gradle: the task that publishes. A build with several publications or repositories names the task of one, for example publishMavenPublicationToGarRepository.'
-        required: false
-        type: string
-        default: 'publish'
-      gradle-version-property:
-        description: 'gradle: the project property the build reads the version from, passed as -P<property>=<version>.'
-        required: false
-        type: string
-        default: 'version'
       version:
-        description: 'Version of a release, for example 1.5.0: the command writes it into the sources (it sees VERSION), into the spec and into the version file of the client, the client is published under it, the commit it was built from is tagged and brought to release-branch. Needs version-command. Empty is any other build: it writes no version and nothing is tagged.'
-        required: false
-        type: string
-        default: ''
-      version-command:
-        description: 'Command that prints the version the sources hold, once for every place it is kept in, for example yq .info.version ../../api/openapi.yaml; cat VERSION. Run in the working directory. The places have to agree. A build that is no release is versioned <printed>-<short sha>; a release needs the command, and checks with it that its commit holds the version in every place. Empty: a build that is no release is versioned by its commit SHA.'
+        description: 'Version of a release, for example 1.5.0, for all clients: each build command writes it into the sources (it sees VERSION), into the spec and into the version file of its client, the client is published under it, the commit it was built from is tagged, and the commits of all clients are brought to release-branch. Every client needs a version-command. Empty is any other build: it writes no version and nothing is tagged.'
         required: false
         type: string
         default: ''
       release-branch:
-        description: 'Branch releases are cut from. The commit a release makes, which holds the version it wrote, is brought there after the publish and the tag. Empty means the default branch. A release that was cut from another branch leaves it alone.'
-        required: false
-        type: string
-        default: ''
-      tag-prefix:
-        description: 'Prefix of the tag a released client gets. Empty means <working-directory>/v, which is the tag Go needs for a module in that directory.'
+        description: 'Branch releases are cut from. The commits a release makes, which hold the version it wrote, are brought there after the publish and the tags. Empty means the default branch. A release that was cut from another branch leaves it alone.'
         required: false
         type: string
         default: ''
       fail-on-error:
-        description: 'true fails the workflow when the client fails to build or publish, so jobs that need it do not run. false reports the failure in the job summary and as a warning, and lets the workflow go on.'
+        description: 'true fails the workflow when a client fails, so jobs that need it do not run. false reports the failure in the job summary and as a warning, and lets the workflow go on. Either way no client is published unless all of them are built.'
         required: false
         type: boolean
         default: true
       dev-label:
-        description: 'Pull request label that asks for a build. A pull request without it builds nothing.'
+        description: 'Pull request label that asks for a build and a publish. A pull request without it runs the check-command of each client and publishes nothing.'
         required: false
         type: string
         default: 'clients'
       service-account:
-        description: 'Service account the command impersonates to read from Artifact Registry. Publishing uses the publisher identity.'
+        description: 'Service account the commands impersonate to read from Artifact Registry. Publishing uses the publisher identity.'
         required: false
         type: string
         default: 'github-artifact-reader@global-iam-436113.iam.gserviceaccount.com'
@@ -93,9 +63,66 @@ on:
       goproxy:
         required: false
 
+# The jobs, and why they are apart:
+#
+#   check     A pull request without the dev label. Each client runs its check-command: are the
+#             committed sources of the client still what the spec gives? Nothing is published.
+#   build     Each client, in a job of its own, runs its build-command and saves what it built.
+#             The job holds no token that can publish or push.
+#   ready     Are all clients built? A matrix has one result for all its jobs and a client that
+#             may fail counts as passed, so one step counts what the builds saved.
+#   publish   Only when all clients are built: each client is published and tagged, from what
+#             its build saved. Nothing is built again. All clients or none: the spec has one
+#             version, and it must not be out for one client and missing for another.
+#   land      A release only, last: the commits the release made go onto the release branch,
+#             all with one push.
 jobs:
+  check:
+    name: Check Client (${{ matrix.client.name }})
+    # A pull request that does not ask for a build. With the label the build below runs, which
+    # shows the same and more.
+    if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, inputs.dev-label)
+    runs-on: ubuntu-26.04
+    continue-on-error: ${{ !inputs.fail-on-error }}
+    strategy:
+      fail-fast: false
+      matrix:
+        client: ${{ fromJSON(inputs.clients) }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      # A reusable workflow takes no environment from its caller, so these two have a name here.
+      GOPROXY: ${{ secrets.goproxy }}
+      GONOSUMDB: ${{ inputs.gonosumdb }}
+    steps:
+      # The commit of the pull request by its SHA: the branch may move while the run waits.
+      - name: Checkout
+        if: matrix.client.check-command != ''
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      # The check is a command of the repository, like the build. It runs through the build
+      # action, so it has the tools, the read access to the registry and the rule of every
+      # build that is no release: the command passes and leaves the checkout as the commit has
+      # it. A check that regenerates the client and finds the committed sources out of date
+      # fails by either: by its own exit code, or by the files it left changed.
+      # TODO: pin to the first release of Staffbase/client-build-action. The SHA below is a placeholder.
+      - name: Check Client
+        if: matrix.client.check-command != ''
+        uses: Staffbase/client-build-action@0000000000000000000000000000000000000000 # v0.0.0
+        with:
+          name: ${{ matrix.client.name }}
+          working-directory: ${{ matrix.client.working-directory }}
+          mise: ${{ inputs.mise }}
+          build-command: ${{ matrix.client.check-command }}
+          version-command: ${{ matrix.client.version-command }}
+          read-service-account: ${{ inputs.service-account }}
+
   build:
-    name: Build Client
+    name: Build Client (${{ matrix.client.name }})
     # A pull request builds only while it carries the dev label; every other event always runs.
     if: >-
       github.event_name != 'pull_request'
@@ -103,65 +130,132 @@ jobs:
       || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, inputs.dev-label))
     runs-on: ubuntu-26.04
     # The caller decides whether a client that fails breaks its workflow. Either way the job
-    # itself shows as failed, and the action writes the summary and an annotation.
+    # itself shows as failed, the action writes the summary and an annotation, and the ready
+    # job below sees that the client is missing.
     continue-on-error: ${{ !inputs.fail-on-error }}
-    # One lane per client and ref, never cancelled: a publish must not be killed midway.
-    concurrency:
-      group: client-build-${{ inputs.name }}-${{ github.head_ref || github.ref }}
-      cancel-in-progress: false
+    strategy:
+      # Each client reports for itself: one that fails does not stop the builds of the others.
+      fail-fast: false
+      matrix:
+        client: ${{ fromJSON(inputs.clients) }}
+    # Read only: the build command runs code of the project, and this job can neither publish
+    # nor push.
     permissions:
-      contents: write
+      contents: read
       id-token: write
     env:
-      USING_APP_CREDENTIALS: ${{ secrets.client-id != '' && secrets.private-key != '' }}
-      # A reusable workflow takes no environment from its caller, so these two have a name here.
       GOPROXY: ${{ secrets.goproxy }}
       GONOSUMDB: ${{ inputs.gonosumdb }}
     steps:
-      - name: Get App Token
-        if: ${{ env.USING_APP_CREDENTIALS == 'true' }}
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        id: get_token
-        with:
-          client-id: ${{ secrets.client-id }}
-          private-key: ${{ secrets.private-key }}
-
-      # The branch itself, not the merge commit of a pull request: the version of the build names
-      # the commit that was built, and that has to be a commit of the branch. The token is the
-      # one the commit of a release is pushed to the release branch with, in the last step.
+      # The commit by its SHA, not the branch by its name: every job of this run has to work on
+      # the same commit, and a branch may move while the run waits. For a pull request it is
+      # the commit of the branch and not the merge commit: the version of the build names the
+      # commit that was built, and that has to be a commit of the branch.
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
-          token: ${{ steps.get_token.outputs.token || github.token }}
-          ref: ${{ github.head_ref || github.ref }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
 
       # How the client is checked, generated, built and tested is the one command of its
       # repository. The action only rules on what that command leaves in the checkout:
       #   - a build that is no release: nothing. Generated sources that are committed and out of
-      #     date fail the build, and are regenerated in the pull request. Nothing is committed
-      #     or pushed.
+      #     date fail the build, and are regenerated in the pull request. Nothing is committed.
       #   - a release: the command runs twice. First as any other build, which has to leave
       #     nothing, so that the commit of the release holds the version and no sources that
       #     were out of date. Then as the release, where it writes the version into the spec and
       #     into the file of the client. What that run changed is committed on top of the
       #     release commit, and has to hold the version in every place version-command prints.
+      #     The commit stays in this job: the publish job pushes it, under the tag of the client.
       # TODO: pin to the first release of Staffbase/client-build-action. The SHA below is a placeholder.
       - name: Build Client
         id: client
         uses: Staffbase/client-build-action@0000000000000000000000000000000000000000 # v0.0.0
         with:
-          name: ${{ inputs.name }}
-          working-directory: ${{ inputs.working-directory }}
+          name: ${{ matrix.client.name }}
+          working-directory: ${{ matrix.client.working-directory }}
           mise: ${{ inputs.mise }}
-          build-command: ${{ inputs.build-command }}
+          build-command: ${{ matrix.client.build-command }}
           version: ${{ inputs.version }}
-          version-command: ${{ inputs.version-command }}
-          tag-prefix: ${{ inputs.tag-prefix }}
+          version-command: ${{ matrix.client.version-command }}
+          tag-prefix: ${{ matrix.client.tag-prefix }}
           read-service-account: ${{ inputs.service-account }}
 
-      # After the build: from here on the job holds the publisher token, so nothing but the publish,
-      # the tag and the push to the release branch follows. A version that is already in the
-      # registry is skipped, so a rerun is safe.
+      # What the build left goes to the publish job as an artifact: the files git ignores (the
+      # output of the build), for a release the commit it made, and the outputs of the action.
+      # Everybody who can read the repository can download an artifact, so nothing of .git is
+      # in it, and none of .npmrc, .netrc, .env, .env.* and gha-creds-*.json. A build that
+      # writes a secret into another ignored file names it in exclude.
+      # TODO: pin to the first release of Staffbase/client-build-action. The SHA below is a placeholder.
+      - name: Save Client
+        uses: Staffbase/client-build-action/save@0000000000000000000000000000000000000000 # v0.0.0
+        with:
+          name: ${{ matrix.client.name }}
+          version: ${{ steps.client.outputs.version }}
+          sha: ${{ steps.client.outputs.sha }}
+          tag: ${{ steps.client.outputs.tag }}
+          committed: ${{ steps.client.outputs.committed }}
+          exclude: ${{ matrix.client.exclude }}
+
+  ready:
+    name: Clients Ready
+    needs: build
+    runs-on: ubuntu-slim
+    permissions: {}
+    outputs:
+      built: ${{ steps.ready.outputs.built }}
+      commits: ${{ steps.ready.outputs.commits }}
+    steps:
+      # Counts what the builds saved against the names of all clients. A client that is missing
+      # is a warning here, since whether it breaks the workflow was decided in its build; but
+      # then nothing below runs: no publish, no tag, no push to the branch.
+      # TODO: pin to the first release of Staffbase/client-build-action. The SHA below is a placeholder.
+      - name: Clients Ready
+        id: ready
+        uses: Staffbase/client-build-action/ready@0000000000000000000000000000000000000000 # v0.0.0
+        with:
+          names: ${{ join(fromJSON(inputs.clients).*.name, ' ') }}
+
+  publish:
+    name: Publish Client (${{ matrix.client.name }})
+    needs: ready
+    if: needs.ready.outputs.built == 'true'
+    runs-on: ubuntu-26.04
+    continue-on-error: ${{ !inputs.fail-on-error }}
+    strategy:
+      # A client that fails here does not stop the others: what is out stays out, and a rerun
+      # of the failed job skips a version the registry already has.
+      fail-fast: false
+      matrix:
+        client: ${{ fromJSON(inputs.clients) }}
+    # One lane per client and ref, never cancelled: a publish must not be killed midway.
+    concurrency:
+      group: client-publish-${{ matrix.client.name }}-${{ github.head_ref || github.ref }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      # The commit the build checked out: the saved build is only brought back onto that one.
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      # The checkout as the build left it: for a release the commit the build made is checked
+      # out, and the output of the build is put back. A saved build that does not fit its
+      # commit fails here. No command of the project runs in this job before the publish.
+      # TODO: pin to the first release of Staffbase/client-build-action. The SHA below is a placeholder.
+      - name: Restore Client
+        id: client
+        uses: Staffbase/client-build-action/restore@0000000000000000000000000000000000000000 # v0.0.0
+        with:
+          name: ${{ matrix.client.name }}
+          working-directory: ${{ matrix.client.working-directory }}
+          mise: ${{ inputs.mise }}
+
+      # From here on the job holds the publisher token, so nothing but the publish and the tag
+      # follows. A version that is already in the registry is skipped, so a rerun is safe.
       # The version is the one of the build:
       #   - a release: the version input, 1.5.0,
       #   - any other build: the version the sources hold plus the commit, 1.5.0-3f2a9c1. Only a
@@ -169,22 +263,22 @@ jobs:
       #     release, and the commit tells the builds after it apart. On the dist-tag dev for npm.
       #   - without a version-command: the commit SHA. npm takes no bare SHA as a version, so
       #     there the SHA is the prerelease part of 0.0.0.
-      # A release passes no dist-tag unless the caller names one: npm then publishes to latest
+      # A release passes no dist-tag unless the client names one: npm then publishes to latest
       # under its own rules, and the publish action refuses a prerelease that would land there.
       # There is no publish command of the caller: the publish action runs the npm or the Gradle
       # path only, so what runs with the publisher token is known.
       # TODO: pin to the first release of Staffbase/google-artifact-registry-action. The SHA below is a placeholder.
       - name: Publish Client
-        if: inputs.publish != ''
+        if: matrix.client.publish != ''
         uses: Staffbase/google-artifact-registry-action/publish@0000000000000000000000000000000000000000 # v0.0.0
         with:
-          ecosystem: ${{ inputs.publish }}
-          working-directory: ${{ inputs.working-directory }}
-          version: ${{ (inputs.version == '' && inputs.version-command == '' && inputs.publish == 'npm' && format('0.0.0-sha-{0}', steps.client.outputs.sha)) || steps.client.outputs.version }}
-          package: ${{ inputs.package }}
-          dist-tag: ${{ inputs.dist-tag || (inputs.version == '' && 'dev' || '') }}
-          gradle-task: ${{ inputs.gradle-task }}
-          gradle-version-property: ${{ inputs.gradle-version-property }}
+          ecosystem: ${{ matrix.client.publish }}
+          working-directory: ${{ matrix.client.working-directory }}
+          version: ${{ (inputs.version == '' && matrix.client.version-command == '' && matrix.client.publish == 'npm' && format('0.0.0-sha-{0}', steps.client.outputs.sha)) || steps.client.outputs.version }}
+          package: ${{ matrix.client.package }}
+          dist-tag: ${{ matrix.client.dist-tag || (inputs.version == '' && 'dev' || '') }}
+          gradle-task: ${{ matrix.client.gradle-task || 'publish' }}
+          gradle-version-property: ${{ matrix.client.gradle-version-property || 'version' }}
 
       # A release only, after the publish. The client gets a tag of its own, <tag-prefix><version>,
       # by default <working-directory>/v<version>. The release already has a tag, and still this
@@ -196,14 +290,15 @@ jobs:
       #      and the module path of a Go module, which ends in /v2 from major version 2 on and
       #      can only be written once the version is known. For a release the build commits such
       #      changes on top of the release commit. This tag names that commit and carries it to
-      #      the remote; the next step brings it onto the branch.
+      #      the remote: until here the commit only existed in the artifact of the build. The
+      #      land job below brings it onto the branch.
       #   2. Go finds a module in a subdirectory only through a tag <directory>/v<version>. The
       #      release tag v1.4.0 stands for a module in the repository root; for sdk/go there is
       #      no version 1.4.0 until sdk/go/v1.4.0 exists. For a Go client this tag is the
       #      publish: nothing is uploaded.
       #   3. It records that the version is out. It comes after the publish, so a release that
       #      failed halfway has no tag, and a rerun that finds the tag at its commit has nothing
-      #      left to do. The build already stopped, before the publish, when the tag named
+      #      left to do. The build already stopped, before any publish, when the tag named
       #      another commit: then the version was used for other code.
       #
       # Pushed with GITHUB_TOKEN, so it starts no second run of the calling workflow.
@@ -215,33 +310,68 @@ jobs:
           tag: ${{ steps.client.outputs.tag }}
           sha: ${{ steps.client.outputs.sha }}
 
-      # A release only, and last, when the build made a commit. Only a release writes a new
-      # version into the sources, and it does so in a commit on top of the release commit:
+  land:
+    name: Land Clients
+    needs: [ready, publish]
+    # A release whose builds made commits. After the publish and the tags on purpose: a branch
+    # that refuses the push fails this job, but the clients are out, and a rerun only repeats
+    # this job.
+    if: inputs.version != '' && needs.ready.outputs.commits != ''
+    runs-on: ubuntu-slim
+    continue-on-error: ${{ !inputs.fail-on-error }}
+    # One push at a time per repository: two releases must not move the branch at once.
+    concurrency:
+      group: client-land-${{ github.repository }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    env:
+      USING_APP_CREDENTIALS: ${{ secrets.client-id != '' && secrets.private-key != '' }}
+    steps:
+      - name: Get App Token
+        if: ${{ env.USING_APP_CREDENTIALS == 'true' }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: get_token
+        with:
+          client-id: ${{ secrets.client-id }}
+          private-key: ${{ secrets.private-key }}
+
+      # The token is the one the commits are pushed to the release branch with. A protected
+      # branch takes the push only from an identity that may bypass the protection: pass the
+      # credentials of such a GitHub App.
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          token: ${{ steps.get_token.outputs.token || github.token }}
+          ref: ${{ github.sha }}
+
+      # Only a release writes a new version into the sources, and each client does so in a
+      # commit of its own on top of the release commit:
       #
-      #     main:  A ── B ── X ── Y
-      #                      │    └ tag of the client, sdk/go/v1.5.0
+      #     main:  A ── B ── X ──── Y1 ── M
+      #                      │ └─ Y2 ─────┘
+      #                      │      Y1, Y2: tags of the clients, sdk/go/v1.5.0 and sdk/ts/v1.5.0
       #                      └ tag of the release, v1.5.0
       #
-      # The tag above carried Y to the remote, but onto no branch. This step puts Y on the branch
-      # the release was cut from, because every later build reads its version there:
+      # The tags carried Y1 and Y2 to the remote, but onto no branch. This step puts them on the
+      # branch the release was cut from, because every later build reads its version there:
       #
       #   - a build of the branch or of a pull request is versioned <version in the sources>-<sha>.
-      #     Without Y the branch still holds the version of the release before.
+      #     Without the commits the branch still holds the version of the release before.
       #   - Go counts the version of a commit from the tags that are its ancestors, and wants /v2
-      #     in the module path from major version 2 on. Both hold for the branch once it has Y.
+      #     in the module path from major version 2 on. Both hold for the branch once it has the
+      #     commit of the Go client.
       #
-      # The branch moves forward to Y, or gets it with a merge commit when it gained commits since
-      # the release (the other clients of a matrix release at the same time). Never squashed or
-      # rebased: the tag has to stay an ancestor of the branch. A release that was cut from
-      # another branch, like a fix of an older line, lands nothing.
-      # After the publish and the tag on purpose: a branch that refuses the push fails the job,
-      # but the client is out, and a rerun only repeats this step.
-      # Pushed with the token of the checkout. A protected branch takes the push only from an
-      # identity that may bypass the protection: pass the credentials of such a GitHub App.
+      # All commits go with one push: the branch moves once, and never holds the new version
+      # for one client and the old one for another. The branch moves forward to the first
+      # commit, the others arrive with a merge commit each, as does the first when the branch
+      # gained commits since the release. Never squashed or rebased: each tag has to stay an
+      # ancestor of the branch. A release that was cut from another branch, like a fix of an
+      # older line, lands nothing. A commit whose client was not published and tagged is not on
+      # the remote: then this step fails and pushes nothing.
       # TODO: pin to the first release of Staffbase/client-build-action. The SHA below is a placeholder.
-      - name: Land Client
-        if: steps.client.outputs.tag != '' && steps.client.outputs.committed == 'true'
+      - name: Land Clients
         uses: Staffbase/client-build-action/land@0000000000000000000000000000000000000000 # v0.0.0
         with:
-          sha: ${{ steps.client.outputs.sha }}
+          sha: ${{ needs.ready.outputs.commits }}
           branch: ${{ inputs.release-branch || github.event.repository.default_branch }}

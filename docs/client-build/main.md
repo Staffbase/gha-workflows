@@ -1,6 +1,6 @@
 # Client build: main
 
-How `template_client_build.yml` builds a client for a push to the main branch.
+How `template_client_build.yml` builds the clients for a push to the main branch.
 The other two flows: [pull request (dev)](dev.md) and [release](release.md).
 
 ## When it runs
@@ -33,22 +33,23 @@ main:   X ── Y ── C ── D ── X' ── Y' ── E
 
 ## What happens
 
-| # | Step | What it does |
-| - | ---- | ------------ |
-| 1 | Checkout | The branch. |
-| 2 | Tools | The mise configuration of the repository. Read access to Artifact Registry. |
-| 3 | Version | `version-command`, plus the SHA of the commit. |
-| 4 | Build | `build-command`, with `VERSION`, `SHA` and `RELEASE=false`. It writes no version. |
-| 5 | Clean check | The checkout has to be as the commit has it, files that git ignores aside. |
-| 6 | Publish | npm and Gradle: published under the version, npm on the dist-tag `dev`. Go: nothing is uploaded. |
+| # | Job | Step | What it does |
+| - | --- | ---- | ------------ |
+| 1 | Build Client | Checkout | The commit that was pushed, by its SHA. |
+| 2 | | Tools | The mise configuration of the repository. Read access to Artifact Registry. |
+| 3 | | Version | `version-command`, plus the SHA of the commit. |
+| 4 | | Build | `build-command`, with `VERSION`, `SHA` and `RELEASE=false`. It writes no version. |
+| 5 | | Clean check | The checkout has to be as the commit has it, files that git ignores aside. |
+| 6 | | Save | What the build left and git ignores is saved for the publish job. |
+| 7 | Clients Ready | | Are all clients built? If one is missing, nothing is published for any of them. |
+| 8 | Publish Client | Restore | A fresh checkout of the same commit, with what the build saved. |
+| 9 | | Publish | npm and Gradle: published under the version, npm on the dist-tag `dev`. Go: nothing is uploaded. |
+
+Steps 1 to 6 and 8 to 9 run once per client, each client in a job of its own.
 
 The build commits nothing and pushes nothing, so a protected branch is no obstacle. No tag is created.
 
-npm builds of `main` and of pull requests share the dist-tag `dev` by default. A caller that wants to tell them apart passes its own:
-
-```yml
-      dist-tag: ${{ github.event_name == 'push' && 'main' || '' }}
-```
+npm builds of `main` and of pull requests share the dist-tag `dev` by default. A client can name its own with `dist-tag` in its entry of `clients`.
 
 ## Using the build
 
@@ -64,7 +65,8 @@ For Go the version comes from git, not from the build: Go takes the newest clien
 
 | Case | Result |
 | ---- | ------ |
-| generated sources that are committed are out of date, for example after a pull request that was merged without the dev label | the build fails at step 5 and lists the files. Regenerate in a pull request. A release from that commit fails the same way |
+| generated sources that are committed are out of date, for example after a pull request of a client without a `check-command` | the build fails at step 5 and lists the files. Regenerate in a pull request. A release from that commit fails the same way |
+| one client fails to build | step 7 finds it missing: no client of this run is published |
 | the spec and the version file hold different versions | the build fails at step 3, nothing is built |
 | `version-command` prints no semantic version | the build fails at step 3, nothing is published |
 | the last release did not reach the branch | the builds keep the version of the release before, until its commit is merged, see [release](release.md#what-can-go-wrong) |

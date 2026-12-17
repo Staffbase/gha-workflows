@@ -1,13 +1,13 @@
 # Client build: release
 
-How `template_client_build.yml` releases a client.
+How `template_client_build.yml` releases the clients.
 The other two flows: [pull request (dev)](dev.md) and [main](main.md).
 
 ## When it runs
 
 When the calling workflow passes a `version`, for example `1.5.0`. That is what makes a build a release. The workflow that releases the service decides the number and passes it without the leading `v`.
 
-One version for everything: the release of the service, the version in the spec and every client have the same number.
+One version for everything: the release of the service, the version in the spec and every client have the same number. All clients of the repository are released in one run.
 
 ## The version
 
@@ -36,20 +36,25 @@ after:    main:  A ── B ── X ── Y               the sources hold 1.5
                            └ tag of the release, v1.5.0
 ```
 
-| # | Step | What it does |
-| - | ---- | ------------ |
-| 1 | Checkout | The commit of the release, `X`. |
-| 2 | Tools | The mise configuration of the repository. Read access to Artifact Registry. |
-| 3 | First run | `build-command` as any other build of `X`: `RELEASE=false`, `VERSION=1.4.0-<sha of X>`. It has to leave the checkout as `X` has it. Sources that are out of date stop the release here, before it wrote anything. |
-| 4 | Second run | `build-command` as the release: `RELEASE=true`, `VERSION=1.5.0`. It writes the version into the spec and into the file of the client, and generates again. |
-| 5 | Commit | `Y`: `Release client <name> 1.5.0`, on top of `X`, with everything the second run changed. Not pushed yet. |
-| 6 | Verify | `Y` has to hold `1.5.0` in every place `version-command` prints. Otherwise `Y` is undone and the release stops. |
-| 7 | Tag check | The tag of the client, `<working-directory>/v1.5.0`, must be free or already name `Y`. |
-| 8 | Publish | npm and Gradle: published as `1.5.0`. npm puts a stable version on `latest`. Go: nothing is uploaded. |
-| 9 | Tag | The tag of the client is pushed and names `Y`. For Go this is the publish. |
-| 10 | Land | `Y` is brought onto the branch the release was cut from (`release-branch`, default: the default branch). |
+| # | Job | Step | What it does |
+| - | --- | ---- | ------------ |
+| 1 | Build Client | Checkout | The commit of the release, `X`, by its SHA. |
+| 2 | | Tools | The mise configuration of the repository. Read access to Artifact Registry. |
+| 3 | | First run | `build-command` as any other build of `X`: `RELEASE=false`, `VERSION=1.4.0-<sha of X>`. It has to leave the checkout as `X` has it. Sources that are out of date stop the release here, before it wrote anything. |
+| 4 | | Second run | `build-command` as the release: `RELEASE=true`, `VERSION=1.5.0`. It writes the version into the spec and into the file of the client, and generates again. |
+| 5 | | Commit | `Y`: `Release client <name> 1.5.0`, on top of `X`, with everything the second run changed. Not pushed. |
+| 6 | | Verify | `Y` has to hold `1.5.0` in every place `version-command` prints. Otherwise `Y` is undone and the release stops. |
+| 7 | | Tag check | The tag of the client, `<working-directory>/v1.5.0`, must be free or already name `Y`. |
+| 8 | | Save | `Y` and what the build left and git ignores are saved for the publish job. |
+| 9 | Clients Ready | | Are all clients built? If one is missing, the release stops here: nothing is published, tagged or pushed for any client. |
+| 10 | Publish Client | Restore | A fresh checkout of `X`, then `Y` and what the build saved. Nothing is built again. |
+| 11 | | Publish | npm and Gradle: published as `1.5.0`. npm puts a stable version on `latest`. Go: nothing is uploaded. |
+| 12 | | Tag | The tag of the client is pushed and names `Y`. For Go this is the publish. |
+| 13 | Land Clients | | The commits `Y` of all clients are brought onto the branch the release was cut from (`release-branch`, default: the default branch), with one push. |
 
-Steps 1 to 7 leave nothing behind when they fail. The order of 8 to 10 is on purpose: the tag says the version is out, so it comes after the publish, and the branch comes last, so a branch that refuses the push cannot stop a release.
+Steps 1 to 8 and 10 to 12 run once per client, each client in a job of its own. The build job can neither publish nor push: it only reads.
+
+Steps 1 to 9 leave nothing behind when they fail, for any client: no client is published before all of them are built. The order of 11 to 13 is on purpose: the tag says the version is out, so it comes after the publish, and the branch comes last, so a branch that refuses the push cannot stop a release.
 
 ### Why the command runs twice
 
@@ -116,8 +121,15 @@ go build ./... && go vet ./... && go test ./...
 ```
 
 ```yml
-      build-command: mise run client:go
-      version-command: yq '.info.version' ../../api/openapi.yaml; cat VERSION
+      clients: |
+        [
+          {
+            "name": "go",
+            "working-directory": "sdk/go",
+            "build-command": "mise run client:go",
+            "version-command": "yq '.info.version' ../../api/openapi.yaml; cat VERSION"
+          }
+        ]
 ```
 
 An npm client writes its file with `npm pkg set "version=${VERSION}"`, a Gradle client with `sed -i.bak "s/^version=.*/version=${VERSION}/" gradle.properties && rm gradle.properties.bak`.
@@ -144,22 +156,9 @@ Before the first release:
 - Go finds a module in a subdirectory only through a tag `<directory>/v<version>`.
 - It is pushed after the publish, so a release that failed halfway has no tag, and a rerun finds the tag at its commit and has nothing left to do.
 
-### How the commit reaches the branch
+### How the commits reach the branch
 
-| The branch since the release | What happens |
-| ---------------------------- | ------------ |
-| unchanged | the branch moves forward to `Y` |
-| gained commits | `Y` is merged with a merge commit |
-| already has `Y` | nothing, a rerun |
-| the release was cut from another branch | nothing lands |
-
-`Y` is never squashed or rebased. That would make a new commit, and the tag of the client would name one the branch does not have. Go would then count the versions of the branch from an older tag.
-
-The push uses the token of the checkout. A protected branch takes it only from an identity that may bypass the protection, so a release passes the credentials of such a GitHub App (`client-id`, `private-key`). The push is a push to the branch like any other: it starts the [main build](main.md).
-
-### Several clients
-
-A matrix releases every client from the same commit `X`, each in its own job. Each job makes its own commit, and each client tag names its own:
+Every client is released from the same commit `X`, and each build makes its own commit `Y`, which the tag of its client names. The last job brings all of them onto the branch with one push:
 
 ```
 X ──── Y-go ───────── M1 ──── M2        main
@@ -167,7 +166,18 @@ X ──── Y-go ───────── M1 ──── M2        main
  └──── Y-java ────────────────┘
 ```
 
-The first job moves the branch forward, the others merge. All of them write the same version into the spec, which merges cleanly because the change is the same.
+| The branch since the release | What happens |
+| ---------------------------- | ------------ |
+| unchanged | the branch moves forward to the first `Y`, the others are merged with a merge commit each |
+| gained commits | every `Y` is merged with a merge commit |
+| already has a `Y` | nothing for that one, a rerun |
+| the release was cut from another branch | nothing lands |
+
+One push, so the branch moves once: it never holds the new version for one client and the old one for another, and the workflows of the branch start once. All clients write the same version into the spec, which merges cleanly because the change is the same.
+
+A `Y` is never squashed or rebased. That would make a new commit, and the tag of the client would name one the branch does not have. Go would then count the versions of the branch from an older tag.
+
+The push uses the token of the checkout. A protected branch takes it only from an identity that may bypass the protection, so a release passes the credentials of such a GitHub App (`client-id`, `private-key`). The push is a push to the branch like any other: it starts the [main build](main.md).
 
 ## After the release
 
@@ -214,17 +224,18 @@ A fix release of an older line is cut from its own branch. It is published and t
 
 | Case | Result | What to do |
 | ---- | ------ | ---------- |
-| there is no `version-command` | fails at the inputs, nothing runs | pass it |
+| a client has no `version-command` | its build fails at the inputs; step 9 stops the release | pass it |
 | the sources are out of date at `X` | fails at step 3, nothing is written | regenerate in a pull request and release that commit |
 | the spec and the file of the client hold different versions at `X` | fails before step 3 | bring them in line in a pull request |
-| the command writes no version, or only into one of the places | fails at step 6, `Y` is undone, nothing is published | write `VERSION` in every place `version-command` reads |
+| the command writes no version, or only into one of the places | fails at step 6, `Y` is undone | write `VERSION` in every place `version-command` reads |
 | the version is written to a file that git ignores | fails at step 6: `Y` does not hold it | commit the file |
 | the tag of the client names another commit | fails at step 7: the version was used for other code | release a new version |
-| the publish fails | no tag, nothing on the branch | fix and rerun |
-| the run is repeated | the same commit `Y` again, the publish is skipped, the tag and the branch already have it | nothing |
-| the branch refuses the push | the job fails at step 10; the client is published and tagged | give the checkout a token that may bypass the protection and rerun, or merge the tag of the client by hand, with a merge commit |
-| `Y` conflicts with what the branch gained | the job fails at step 10, the branch is left alone | merge the tag of the client by hand and resolve the conflict |
+| one client fails in steps 1 to 8 | step 9 finds it missing: no client is published, tagged or brought to the branch | fix it and release again, under the same version |
+| the publish of one client fails | that client has no tag; the other clients are out. Nothing is brought to the branch: step 13 does not run, or fails without a push, because the commit of that client is not on the remote | fix and rerun the failed jobs: what is out is skipped |
+| the run is repeated | the same commits `Y` again, the publish is skipped, the tags and the branch already have them | nothing |
+| the branch refuses the push | the job fails at step 13; the clients are published and tagged | give the checkout a token that may bypass the protection and rerun, or merge the tags of the clients by hand, with a merge commit each |
+| a `Y` conflicts with what the branch gained | the job fails at step 13, the branch is left alone | merge the tags of the clients by hand and resolve the conflict |
 
 The commit `Y` takes its dates from `X`, so a rerun arrives at the same commit and finds its tag. A generator whose output differs from run to run cannot be released: its first run already leaves the sources changed, and the release stops at step 3.
 
-Until `Y` is on the branch, the builds of the branch keep the version of the release before.
+Until the commits are on the branch, the builds of the branch keep the version of the release before.
