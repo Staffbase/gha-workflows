@@ -65,7 +65,7 @@ For Go the version comes from git, not from the build: Go takes the newest clien
 
 | Case | Result |
 | ---- | ------ |
-| generated sources that are committed are out of date, for example after a pull request of a client without a `check-command` | the build fails at step 5 and lists the files. Regenerate in a pull request. A release from that commit fails the same way |
+| generated sources that are committed are out of date, for example after a pull request of a client without a `check-command` | the build fails at step 5 and lists the files. Regenerate in a pull request. A release from that commit would commit the regenerated sources with the version, unreviewed: release commits whose builds are green |
 | one client fails to build | step 7 finds it missing: no client of this run is published |
 | the spec and the version file hold different versions | the build fails at step 3, nothing is built |
 | `version-command` prints no semantic version | the build fails at step 3, nothing is published |

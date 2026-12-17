@@ -40,27 +40,28 @@ after:    main:  A ── B ── X ── Y               the sources hold 1.5
 | - | --- | ---- | ------------ |
 | 1 | Build Client | Checkout | The commit of the release, `X`, by its SHA. |
 | 2 | | Tools | The mise configuration of the repository. Read access to Artifact Registry. |
-| 3 | | First run | `build-command` as any other build of `X`: `RELEASE=false`, `VERSION=1.4.0-<sha of X>`. It has to leave the checkout as `X` has it. Sources that are out of date stop the release here, before it wrote anything. |
-| 4 | | Second run | `build-command` as the release: `RELEASE=true`, `VERSION=1.5.0`. It writes the version into the spec and into the file of the client, and generates again. |
-| 5 | | Commit | `Y`: `Release client <name> 1.5.0`, on top of `X`, with everything the second run changed. Not pushed. |
-| 6 | | Verify | `Y` has to hold `1.5.0` in every place `version-command` prints. Otherwise `Y` is undone and the release stops. |
-| 7 | | Tag check | The tag of the client, `<working-directory>/v1.5.0`, must be free or already name `Y`. |
-| 8 | | Save | `Y` and what the build left and git ignores are saved for the publish job. |
-| 9 | Clients Ready | | Are all clients built? If one is missing, the release stops here: nothing is published, tagged or pushed for any client. |
-| 10 | Publish Client | Restore | A fresh checkout of `X`, then `Y` and what the build saved. Nothing is built again. |
-| 11 | | Publish | npm and Gradle: published as `1.5.0`. npm puts a stable version on `latest`. Go: nothing is uploaded. |
-| 12 | | Tag | The tag of the client is pushed and names `Y`. For Go this is the publish. |
-| 13 | Land Clients | | The commits `Y` of all clients are brought onto the branch the release was cut from (`release-branch`, default: the default branch), with one push. |
+| 3 | | Build | `build-command`, once, as the release: `RELEASE=true`, `VERSION=1.5.0`. It writes the version into the spec and into the file of the client, and generates, builds and tests. |
+| 4 | | Commit | `Y`: `Release client <name> 1.5.0`, on top of `X`, with everything the command changed. Not pushed. |
+| 5 | | Verify | `Y` has to hold `1.5.0` in every place `version-command` prints. Otherwise `Y` is undone and the release stops. |
+| 6 | | Tag check | The tag of the client, `<working-directory>/v1.5.0`, must be free or already name `Y`. |
+| 7 | | Save | `Y` and what the build left and git ignores are saved for the publish job. |
+| 8 | Clients Ready | | Are all clients built? If one is missing, the release stops here: nothing is published, tagged or pushed for any client. |
+| 9 | Publish Client | Restore | A fresh checkout of `X`, then `Y` and what the build saved. Nothing is built again. |
+| 10 | | Publish | npm and Gradle: published as `1.5.0`. npm puts a stable version on `latest`. Go: nothing is uploaded. |
+| 11 | | Tag | The tag of the client is pushed and names `Y`. For Go this is the publish. |
+| 12 | Land Clients | | The commits `Y` of all clients are brought onto the branch the release was cut from (`release-branch`, default: the default branch), with one push. |
 
-Steps 1 to 8 and 10 to 12 run once per client, each client in a job of its own. The build job can neither publish nor push: it only reads.
+Steps 1 to 7 and 9 to 11 run once per client, each client in a job of its own. The build job can neither publish nor push: it only reads.
 
-Steps 1 to 9 leave nothing behind when they fail, for any client: no client is published before all of them are built. The order of 11 to 13 is on purpose: the tag says the version is out, so it comes after the publish, and the branch comes last, so a branch that refuses the push cannot stop a release.
+Steps 1 to 8 leave nothing behind when they fail, for any client: no client is published before all of them are built. The order of 10 to 12 is on purpose: the tag says the version is out, so it comes after the publish, and the branch comes last, so a branch that refuses the push cannot stop a release.
 
-### Why the command runs twice
+### Why the command runs once
 
-`Y` is made by the build and seen by no review. It may hold the version of the release and what follows from it, and nothing else. The first run shows that: a build of `X` that leaves the checkout alone has sources that are up to date, so what the second run changes is what the version changes. Sources that were out of date when the release was cut would otherwise go into `Y` and into the published client.
+A release runs the command as the release and commits what it changed. It does not run it as any other build first, to see whether the sources of `X` were up to date. That question is asked before the release: every pull request is [checked](dev.md#the-check), and every commit of the branch is [built](main.md) with `RELEASE=false` and has to leave the checkout as the commit has it.
 
-So a command writes only where `RELEASE` is `true`, and a release takes two builds.
+`Y` is made by the build and seen by no review. Cut from a commit whose build is green, it holds the version of the release and what follows from it. Cut from a commit whose build did not pass, it also holds whatever the command regenerated. So release commits whose builds are green.
+
+The command writes the version itself, into the spec and into the file of the client: the workflow only calls it. It gets `VERSION`, `SHA` and `RELEASE` as environment variables, which a mise task, a script or a make target sees without anything being passed on. It writes only where `RELEASE` is `true`.
 
 ### How the version and the command look
 
@@ -148,7 +149,7 @@ The commit `Y` of release `1.5.0` then changes exactly these lines, and what is 
 Before the first release:
 
 - The sources already hold a version in every place `version-command` prints, for example `0.0.0`.
-- The file of the client is committed, and so are generated sources that are meant to be: the first run of a release leaves nothing new behind.
+- The file of the client is committed, and so are generated sources that are meant to be: the builds before the first release already leave nothing new behind.
 
 ### Why the client has a tag of its own
 
@@ -224,19 +225,18 @@ A fix release of an older line is cut from its own branch. It is published and t
 
 | Case | Result | What to do |
 | ---- | ------ | ---------- |
-| a client has no `version-command` | its build fails at the inputs; step 9 stops the release | pass it |
-| the sources are out of date at `X` | fails at step 3, nothing is written | regenerate in a pull request and release that commit |
-| the spec and the file of the client hold different versions at `X` | fails before step 3 | bring them in line in a pull request |
-| the command writes no version, or only into one of the places | fails at step 6, `Y` is undone | write `VERSION` in every place `version-command` reads |
-| the release changes a file inside a submodule | fails after step 4, nothing is committed | write the version into files of the repository itself |
-| the version is written to a file that git ignores | fails at step 6: `Y` does not hold it | commit the file |
-| the tag of the client names another commit | fails at step 7: the version was used for other code | release a new version |
-| one client fails in steps 1 to 8 | step 9 finds it missing: no client is published, tagged or brought to the branch | fix it and release again, under the same version |
-| the publish of one client fails | that client has no tag; the other clients are out. Nothing is brought to the branch: step 13 does not run, or fails without a push, because the commit of that client is not on the remote | fix and rerun the failed jobs: what is out is skipped |
+| a client has no `version-command` | its build fails at the inputs; step 8 stops the release | pass it |
+| the sources are out of date at `X`, so its build on the branch is red | the release goes through, and `Y` holds what the command regenerated next to the version | release commits whose builds are green |
+| the command writes no version, or only into one of the places | fails at step 5, `Y` is undone | write `VERSION` in every place `version-command` reads |
+| the release changes a file inside a submodule | fails after step 3, nothing is committed | write the version into files of the repository itself |
+| the version is written to a file that git ignores | fails at step 5: `Y` does not hold it | commit the file |
+| the tag of the client names another commit | fails at step 6: the version was used for other code | release a new version |
+| one client fails in steps 1 to 7 | step 8 finds it missing: no client is published, tagged or brought to the branch | fix it and release again, under the same version |
+| the publish of one client fails | that client has no tag; the other clients are out. Nothing is brought to the branch: step 12 does not run, or fails without a push, because the commit of that client is not on the remote | fix and rerun the failed jobs: what is out is skipped |
 | the run is repeated | the same commits `Y` again, the publish is skipped, the tags and the branch already have them | nothing |
-| the branch refuses the push | the job fails at step 13; the clients are published and tagged | give the checkout a token that may bypass the protection and rerun, or merge the tags of the clients by hand, with a merge commit each |
-| a `Y` conflicts with what the branch gained | the job fails at step 13, the branch is left alone | merge the tags of the clients by hand and resolve the conflict |
+| the branch refuses the push | the job fails at step 12; the clients are published and tagged | give the checkout a token that may bypass the protection and rerun, or merge the tags of the clients by hand, with a merge commit each |
+| a `Y` conflicts with what the branch gained | the job fails at step 12, the branch is left alone | merge the tags of the clients by hand and resolve the conflict |
 
-The commit `Y` takes its dates from `X`, so a rerun arrives at the same commit and finds its tag. A generator whose output differs from run to run cannot be released: its first run already leaves the sources changed, and the release stops at step 3.
+The commit `Y` takes its dates from `X`, so a rerun arrives at the same commit and finds its tag. A generator whose output differs from run to run gives another `Y` on a rerun, which then fails at the tag of the first run: its builds on the branch fail for the same reason, so such a client is found before a release.
 
 Until the commits are on the branch, the builds of the branch keep the version of the release before.

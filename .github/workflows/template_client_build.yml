@@ -161,11 +161,11 @@ jobs:
       # repository. The action only rules on what that command leaves in the checkout:
       #   - a build that is no release: nothing. Generated sources that are committed and out of
       #     date fail the build, and are regenerated in the pull request. Nothing is committed.
-      #   - a release: the command runs twice. First as any other build, which has to leave
-      #     nothing, so that the commit of the release holds the version and no sources that
-      #     were out of date. Then as the release, where it writes the version into the spec and
-      #     into the file of the client. What that run changed is committed on top of the
+      #   - a release: the command runs once, as the release, where it writes the version into
+      #     the spec and into the file of the client. What it changed is committed on top of the
       #     release commit, and has to hold the version in every place version-command prints.
+      #     That the sources were up to date is not asked again: the check of the pull request
+      #     and the builds of the branch asked it, with RELEASE false.
       #     The commit stays in this job: the publish job pushes it, under the tag of the client.
       # TODO: pin to the first release of Staffbase/client-build-action. The SHA below is a placeholder.
       - name: Build Client
