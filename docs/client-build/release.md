@@ -247,6 +247,7 @@ A fix release of an older line is cut from its own branch. It is published and t
 | the release changes a file inside a submodule | fails after step 4, nothing is committed | write the version into files of the repository itself |
 | the version is written to a file that git ignores | fails at step 6: `Y` does not hold it | commit the file |
 | one client fails in steps 1 to 8 | step 9 finds it missing: no client is published, tagged or brought to the branch | fix it and release again, under the same version |
+| a client is published and its tag cannot be pushed | the tag step tries three times, then fails. The client is out without its tag | run the failed job again, not all jobs: it brings back the build that was published and tags its commit. A run of all jobs builds again, and tags the commit of that build |
 | the publish of one client fails | that client has no tag; the other clients are out. Nothing is brought to the branch: step 13 does not run, or fails without a push, because the commit of that client is not on the remote | fix and run again: the clients that are out are skipped at step 2 |
 | the run is repeated | step 2 finds the tags: nothing is built, published or tagged, and the branch already has the commits | nothing |
 | the branch refuses the push | the job fails at step 13; the clients are published and tagged | give the checkout a token that may bypass the protection and rerun, or merge the tags of the clients by hand, with a merge commit each |
