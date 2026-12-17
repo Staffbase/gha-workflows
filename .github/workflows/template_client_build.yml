@@ -37,7 +37,7 @@ on:
         type: string
         default: ''
       generated-paths:
-        description: 'Whitespace-separated git pathspecs, from the repository root, of the generated sources that are committed. What gen-command changed there is committed and pushed to the branch. Empty commits nothing.'
+        description: 'Whitespace-separated git pathspecs, from the repository root, of the generated sources that are committed, the files the version is written to included. What gen-command changed there is committed and pushed to the branch; for a release it is committed on top of the release commit and brought to release-branch. Empty commits nothing.'
         required: false
         type: string
         default: ''
@@ -67,7 +67,17 @@ on:
         type: string
         default: 'version'
       version:
-        description: 'Version of a release, for example 1.4.0: the client is published under it and the commit it was built from is tagged. Empty is any other build: its version is the commit SHA and nothing is tagged.'
+        description: 'Version of a release, for example 1.5.0: gen-command writes it into the sources (it sees VERSION), the client is published under it, the commit it was built from is tagged and brought to release-branch. Empty is any other build: it writes no version and nothing is tagged.'
+        required: false
+        type: string
+        default: ''
+      version-command:
+        description: 'Command that prints the version the sources hold, for example yq .info.version ../../api/openapi.yaml. Run in the working directory. A build that is no release is versioned <printed>-<short sha>; a release checks with it that gen-command wrote the version. Empty: such a build is versioned by its commit SHA.'
+        required: false
+        type: string
+        default: ''
+      release-branch:
+        description: 'Branch releases are cut from. The commit a release makes, which holds the version it wrote, is brought there after the publish and the tag. Empty means the default branch. A release that was cut from another branch leaves it alone.'
         required: false
         type: string
         default: ''
@@ -159,13 +169,20 @@ jobs:
           generated-paths: ${{ inputs.generated-paths }}
           build-command: ${{ inputs.build-command }}
           version: ${{ inputs.version }}
+          version-command: ${{ inputs.version-command }}
           tag-prefix: ${{ inputs.tag-prefix }}
           read-service-account: ${{ inputs.service-account }}
 
-      # After the build: from here on the job holds the publisher token, so nothing but the publish
-      # and the tag follows. A version that is already in the registry is skipped, so a rerun is safe.
-      # A build that is no release is published under its commit SHA. npm takes no bare SHA as a
-      # version, so there the SHA is the prerelease part of 0.0.0, on the dist-tag dev.
+      # After the build: from here on the job holds the publisher token, so nothing but the publish,
+      # the tag and the push to the release branch follows. A version that is already in the
+      # registry is skipped, so a rerun is safe.
+      # The version is the one of the build:
+      #   - a release: the version input, 1.5.0,
+      #   - any other build: the version the sources hold plus the commit, 1.5.0-3f2a9c1. Only a
+      #     release writes a new version into the sources, so that is the version of the last
+      #     release, and the commit tells the builds after it apart. On the dist-tag dev for npm.
+      #   - without a version-command: the commit SHA. npm takes no bare SHA as a version, so
+      #     there the SHA is the prerelease part of 0.0.0.
       # A release passes no dist-tag unless the caller names one: npm then publishes to latest
       # under its own rules, and the publish action refuses a prerelease that would land there.
       # There is no publish command of the caller: the publish action runs the npm or the Gradle
@@ -177,23 +194,23 @@ jobs:
         with:
           ecosystem: ${{ inputs.publish }}
           working-directory: ${{ inputs.working-directory }}
-          version: ${{ inputs.version || (inputs.publish == 'npm' && format('0.0.0-sha-{0}', steps.client.outputs.sha)) || steps.client.outputs.sha }}
+          version: ${{ (inputs.version == '' && inputs.version-command == '' && inputs.publish == 'npm' && format('0.0.0-sha-{0}', steps.client.outputs.sha)) || steps.client.outputs.version }}
           package: ${{ inputs.package }}
           dist-tag: ${{ inputs.dist-tag || (inputs.version == '' && 'dev' || '') }}
           gradle-task: ${{ inputs.gradle-task }}
           gradle-version-property: ${{ inputs.gradle-version-property }}
 
-      # A release only, and last. The client gets a tag of its own, <tag-prefix><version>, by
-      # default <working-directory>/v<version>. The release already has a tag, and still this
+      # A release only, after the publish. The client gets a tag of its own, <tag-prefix><version>,
+      # by default <working-directory>/v<version>. The release already has a tag, and still this
       # one is needed:
       #
       #   1. The release tag is too early. A release is tagged first; that tag starts the workflow
       #      that builds the client. What the build changes comes after it and the tag does not
-      #      move: sources regenerated at the release, and the module path of a Go module, which
-      #      ends in /v2 from major version 2 on and can only be written once the version is
-      #      known. For a release the build commits such changes on top of the release commit
-      #      and pushes them to no branch. This tag names that commit and carries it to the
-      #      remote. Without it the commit the client was built from would be lost.
+      #      move: the version the release writes into the sources, sources regenerated at the
+      #      release, and the module path of a Go module, which ends in /v2 from major version 2
+      #      on and can only be written once the version is known. For a release the build
+      #      commits such changes on top of the release commit. This tag names that commit and
+      #      carries it to the remote; the next step brings it onto the branch.
       #   2. Go finds a module in a subdirectory only through a tag <directory>/v<version>. The
       #      release tag v1.4.0 stands for a module in the repository root; for sdk/go there is
       #      no version 1.4.0 until sdk/go/v1.4.0 exists. For a Go client this tag is the
@@ -211,3 +228,34 @@ jobs:
         with:
           tag: ${{ steps.client.outputs.tag }}
           sha: ${{ steps.client.outputs.sha }}
+
+      # A release only, and last, when the build made a commit. Only a release writes a new
+      # version into the sources, and it does so in a commit on top of the release commit:
+      #
+      #     main:  A ── B ── X ── Y
+      #                      │    └ tag of the client, sdk/go/v1.5.0
+      #                      └ tag of the release, v1.5.0
+      #
+      # The tag above carried Y to the remote, but onto no branch. This step puts Y on the branch
+      # the release was cut from, because every later build reads its version there:
+      #
+      #   - a build of the branch or of a pull request is versioned <version in the sources>-<sha>.
+      #     Without Y the branch still holds the version of the release before.
+      #   - Go counts the version of a commit from the tags that are its ancestors, and wants /v2
+      #     in the module path from major version 2 on. Both hold for the branch once it has Y.
+      #
+      # The branch moves forward to Y, or gets it with a merge commit when it gained commits since
+      # the release (the other clients of a matrix release at the same time). Never squashed or
+      # rebased: the tag has to stay an ancestor of the branch. A release that was cut from
+      # another branch, like a fix of an older line, lands nothing.
+      # After the publish and the tag on purpose: a branch that refuses the push fails the job,
+      # but the client is out, and a rerun only repeats this step.
+      # Pushed with the token of the checkout. A protected branch takes the push only from an
+      # identity that may bypass the protection: pass the credentials of such a GitHub App.
+      # TODO: pin to the first release of Staffbase/client-build-action. The SHA below is a placeholder.
+      - name: Land Client
+        if: steps.client.outputs.tag != '' && steps.client.outputs.committed == 'true'
+        uses: Staffbase/client-build-action/land@0000000000000000000000000000000000000000 # v0.0.0
+        with:
+          sha: ${{ steps.client.outputs.sha }}
+          branch: ${{ inputs.release-branch || github.event.repository.default_branch }}
