@@ -148,7 +148,7 @@ Two version schemes, one per artifact:
 | Service image | by date, `YEAR.WEEK.COUNTER`, for example `2026.50.2` | `<tag-prefix>2026.50.2` |
 | Client library | semantic, for example `1.7.0`, never the version of the service | `client/<name>/v1.7.0` |
 
-All clients share one version. A release raises it by the highest of the labels `major`, `minor` and `patch` on the pull requests merged since the last client release, tags the commit of the service release, and adds a line with the client versions to the notes of the service release. Clients are released with `tag-prefix` empty or `v`. A `main` build is `0.0.0-main.<run>`. The Labels template builds the clients of a pull request and checks the labels.
+All clients share one version. A release raises it by the highest of the labels `major`, `minor` and `patch` on the pull requests merged since the last client release, tags the commit of the service release, and adds a line with the client versions to the notes of the service release. Clients are released with `tag-prefix` empty or `v`. A `main` build is `0.0.0-main.<run>`. The Pull Request template builds the clients of a pull request and checks the labels.
 
 The calling job must grant the permissions below. The organization's secrets and variables (GitHub App, TechDocs storage, Jira) are read by name, which needs `secrets: inherit`.
 
@@ -548,62 +548,6 @@ jobs:
 
 </details>
 
-### Labels
-
-<details>
-<summary>The action bundles what reacts to pull request labels: AutoDev, the Dependabot auto-merge, a check for the version bump label and dev builds of the client libraries.</summary>
-
-Every block is off unless its input is given, and the workflow fails when nothing is enabled. Each block decides by itself which events it acts on, so the caller passes all of them on. Without `client-id` and `private-key` the GitHub App is read from the `STAFFBASE_ACTIONS_CLIENT_ID` variable and the `STAFFBASE_ACTIONS_PRIVATE_KEY` secret, which needs `secrets: inherit`.
-
-`bump-label` fails a pull request that does not carry exactly one of the labels `major`, `minor` and `patch`. Its check is named `labels / bump label`. It is on by itself when `clients` is given, because those labels decide the next version of the clients; `bump-label: false` turns it off.
-
-`clients` builds the listed client libraries for a pull request that carries the label `clients`, as `0.0.0-dev.<run>`, and again on every push while the label is on. It needs `contents: write` and `id-token: write`. The releases of the clients come from the CD template.
-
-```yml
-name: Labels
-
-permissions: {}
-
-on:
-  pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled, closed]
-  merge_group:
-  push:
-    branches:
-      - main
-
-jobs:
-  labels:
-    uses: Staffbase/gha-workflows/.github/workflows/template_labels.yml@7a9993c3ebcc73857f3fc05b03014be6f7407230 # v20.9.0
-    permissions:
-      contents: write
-      id-token: write
-    with:
-      # optional: merge pull requests that carry the dev label into the dev branch (default: false)
-      autodev: true
-      # optional: AutoDev updates a status comment on the pull request (default: false)
-      autodev-comments: true
-      # optional: approve and auto-merge Dependabot pull requests (default: false)
-      dependabot: true
-      # optional: types of version update Dependabot may merge (default: patch,minor)
-      dependabot-update-types: patch
-      # optional: merge Dependabot pull requests with admin rights instead of waiting for auto-merge (default: false)
-      dependabot-force: true
-      # optional: client libraries a pull request with the label clients gets a dev build of, any of go, typescript, java, or a map of name to path (default: none)
-      clients: go, typescript
-      # optional: fail a pull request without exactly one of the labels major, minor, patch (default: true when clients is given, otherwise false)
-      bump-label: false
-    secrets:
-      # optional: client id of the GitHub App for authentication
-      client-id: ${{ <your-client-id> }}
-      # optional: private key of the GitHub App
-      private-key: ${{ <your-private-key> }}
-      # optional: GOPROXY for the build of a Go client
-      goproxy: ${{ <your-goproxy> }}
-```
-
-</details>
-
 ### LaunchDarkly Code References
 
 <details>
@@ -660,6 +604,62 @@ jobs:
       label: merge block
       # optional: comment when the PR is blocked, default: true
       comment: false
+```
+
+</details>
+
+### Pull Request
+
+<details>
+<summary>The action bundles what reacts to a pull request: AutoDev, the Dependabot auto-merge, a check for the version bump label and dev builds of the client libraries.</summary>
+
+Every block is off unless its input is given, and the workflow fails when nothing is enabled. Each block decides by itself which events it acts on, so the caller passes all of them on. Without `client-id` and `private-key` the GitHub App is read from the `STAFFBASE_ACTIONS_CLIENT_ID` variable and the `STAFFBASE_ACTIONS_PRIVATE_KEY` secret, which needs `secrets: inherit`.
+
+`bump-label` fails a pull request that does not carry exactly one of the labels `major`, `minor` and `patch`. Its check is named `pull-request / bump label`. It is on by itself when `clients` is given, because those labels decide the next version of the clients; `bump-label: false` turns it off.
+
+`clients` builds the listed client libraries for a pull request that carries the label `clients`, as `0.0.0-dev.<run>`, and again on every push while the label is on. It needs `contents: write` and `id-token: write`. The releases of the clients come from the CD template.
+
+```yml
+name: Pull Request
+
+permissions: {}
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled, closed]
+  merge_group:
+  push:
+    branches:
+      - main
+
+jobs:
+  pull-request:
+    uses: Staffbase/gha-workflows/.github/workflows/template_pull_request.yml@7a9993c3ebcc73857f3fc05b03014be6f7407230 # v20.9.0
+    permissions:
+      contents: write
+      id-token: write
+    with:
+      # optional: merge pull requests that carry the dev label into the dev branch (default: false)
+      autodev: true
+      # optional: AutoDev updates a status comment on the pull request (default: false)
+      autodev-comments: true
+      # optional: approve and auto-merge Dependabot pull requests (default: false)
+      dependabot: true
+      # optional: types of version update Dependabot may merge (default: patch,minor)
+      dependabot-update-types: patch
+      # optional: merge Dependabot pull requests with admin rights instead of waiting for auto-merge (default: false)
+      dependabot-force: true
+      # optional: client libraries a pull request with the label clients gets a dev build of, any of go, typescript, java, or a map of name to path (default: none)
+      clients: go, typescript
+      # optional: fail a pull request without exactly one of the labels major, minor, patch (default: true when clients is given, otherwise false)
+      bump-label: false
+    secrets:
+      # optional: client id of the GitHub App for authentication
+      client-id: ${{ <your-client-id> }}
+      # optional: private key of the GitHub App
+      private-key: ${{ <your-private-key> }}
+      # optional: GOPROXY for the build of a Go client
+      goproxy: ${{ <your-goproxy> }}
 ```
 
 </details>
@@ -1077,7 +1077,7 @@ jobs:
 ### Workflow
 
 <details>
-<summary>One workflow file for a repository that calls the CI, the CD and the Labels template.</summary>
+<summary>One workflow file for a repository that calls the CI, the CD and the Pull Request template.</summary>
 
 The triggers are the union of what the templates need, and the `if` of each job keeps it to its own events: a label click or a closed pull request starts no CI, a push to `dev` and a release deliver without running CI again, and a merge to `main` delivers only after CI passed. `services` is written once and shared through a YAML anchor. `secrets: inherit` hands the organization's secrets to the templates, so the file names none of them.
 
@@ -1143,10 +1143,10 @@ jobs:
       clients: go, typescript
       docs: true
 
-  labels:
+  pull-request:
     # pull request events and pushes; nothing to do for a release or the schedule
     if: contains(fromJSON('["pull_request", "merge_group", "push"]'), github.event_name)
-    uses: Staffbase/gha-workflows/.github/workflows/template_labels.yml@7a9993c3ebcc73857f3fc05b03014be6f7407230 # v20.9.0
+    uses: Staffbase/gha-workflows/.github/workflows/template_pull_request.yml@7a9993c3ebcc73857f3fc05b03014be6f7407230 # v20.9.0
     permissions:
       contents: write
       id-token: write

@@ -1,4 +1,4 @@
-name: Labels
+name: Pull Request
 
 on:
   workflow_call:
