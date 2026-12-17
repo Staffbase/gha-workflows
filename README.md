@@ -261,7 +261,9 @@ Each job installs its `tools`, gets read access to Google Artifact Registry (the
 
 `sonar` adds the static analysis: one SonarCloud scan of the repository, as `ci / sonar`, once every job passed. The repository holds a `sonar-project.properties`, and the token comes from the `sonar-token` secret, or from `SONARCLOUD_TOKEN` with `secrets: inherit`. `coverage` is the file name of the coverage reports the jobs write: every job hands them to the scan, at the path they were written to, which is the path `sonar-project.properties` names. The scan is left out for a merge group and for a pull request that gets no secrets (a fork, Dependabot); anywhere else a missing token fails it. The quality gate is reported by the check of SonarCloud itself. The workflow has to run for pushes to the default branch as well, which is what SonarCloud compares a pull request with.
 
-The checks are named after the calling job: `ci / lint (api)`, `ci / test-integration`, and `ci / done`, which fails unless every job and the scan passed and never reports as skipped. Require `ci / done` in a ruleset. The calling job must grant `id-token: write` unless `artifact-registry` is `false`.
+`clients` adds the clients of the repository to a pull request, as the JSON list the Client Build template takes. Without the label `clients` each client runs its `check-command`: are its committed sources still what the spec gives? With the label every client is built and published as `<version in its sources>-<sha>`, again on every push while the label is on. No version is written and nothing is tagged: the builds of the main branch and the releases come from the CD template. To build right when the label is set, the caller lets that one label event through, as the example does; any other label starts no CI. The calling job must grant `contents: write` then, which the Client Build template needs for its release jobs.
+
+The checks are named after the calling job: `ci / lint (api)`, `ci / test-integration`, and `ci / done`, which fails unless every job, the scan and the clients passed and never reports as skipped. Require `ci / done` in a ruleset. The calling job must grant `id-token: write` unless `artifact-registry` is `false`.
 
 ```yml
 name: CI
@@ -270,6 +272,7 @@ permissions: {}
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   merge_group:
   push:
     branches:
@@ -277,9 +280,12 @@ on:
 
 jobs:
   ci:
+    # of the label events only the one that sets the label clients: it builds the clients
+    if: github.event.action != 'labeled' || github.event.label.name == 'clients'
     uses: Staffbase/gha-workflows/.github/workflows/template_ci.yml@7a9993c3ebcc73857f3fc05b03014be6f7407230 # v20.9.0
     permissions:
-      contents: read
+      # write only with clients; read otherwise
+      contents: write
       id-token: write
     with:
       # optional: services of the repository; lint, test and build run once per service, in its path (default: one service in the repository root)
@@ -322,7 +328,30 @@ jobs:
       sonar: true
       # optional: file name of the coverage reports the jobs hand to the scan (default: none)
       coverage: coverage.out
+      # optional: the clients of the repository, as the JSON list the Client Build template takes;
+      # checked on every pull request, built and published with the label clients (default: none)
+      clients: |
+        [
+          {
+            "name": "go",
+            "working-directory": "sdk/go",
+            "build-command": "mise run client:go",
+            "check-command": "mise run client:go:check"
+          },
+          {
+            "name": "typescript",
+            "working-directory": "sdk/typescript",
+            "build-command": "mise run client:typescript",
+            "check-command": "mise run client:typescript:check",
+            "version-command": "jq -r '.version' package.json",
+            "ecosystem": "npm"
+          }
+        ]
     secrets:
+      # optional: client id of the GitHub App, for the client builds (default: the STAFFBASE_ACTIONS_CLIENT_ID variable)
+      client-id: ${{ <your-client-id> }}
+      # optional: private key of the GitHub App, for the client builds (default: the STAFFBASE_ACTIONS_PRIVATE_KEY secret, which needs secrets: inherit)
+      private-key: ${{ <your-private-key> }}
       # optional: GOPROXY for every job
       goproxy: ${{ <your-goproxy> }}
       # optional: token of SonarCloud (default: the SONARCLOUD_TOKEN secret, which needs secrets: inherit)

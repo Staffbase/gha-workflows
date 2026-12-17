@@ -63,7 +63,18 @@ on:
         required: false
         type: string
         default: ''
+      clients:
+        description: 'The clients of the repository, as the JSON list the Client Build template takes. On a pull request each client runs its check-command; with the label clients every client is built and published as <version in its sources>-<sha>. Empty turns the block off. The calling job must grant contents: write.'
+        required: false
+        type: string
+        default: ''
     secrets:
+      client-id:
+        description: 'Client ID of the GitHub App, for the client builds. Empty uses the STAFFBASE_ACTIONS_CLIENT_ID variable.'
+        required: false
+      private-key:
+        description: 'Private key of the GitHub App, for the client builds. Empty uses the STAFFBASE_ACTIONS_PRIVATE_KEY secret, which needs secrets: inherit.'
+        required: false
       goproxy:
         required: false
       sonar-token:
@@ -210,11 +221,32 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           SONAR_TOKEN: ${{ secrets.sonar-token || secrets.SONARCLOUD_TOKEN }}
 
+  # The clients of the repository, on a pull request. Without the label clients each client
+  # runs its check-command: are its committed sources still what the spec gives? With the label
+  # every client is built and published as <version in its sources>-<sha>. No version is
+  # written and nothing is tagged. Pull requests only: the builds of the main branch and the
+  # releases come from the CD template. How a client is checked, built and published is the
+  # Client Build template's.
+  clients:
+    name: clients
+    if: ${{ inputs.clients != '' && github.event_name == 'pull_request' && github.event.action != 'closed' }}
+    permissions:
+      contents: write
+      id-token: write
+    uses: ./.github/workflows/template_client_build.yml
+    with:
+      clients: ${{ inputs.clients }}
+      gonosumdb: ${{ vars.GONOSUMDB }}
+    secrets:
+      client-id: ${{ secrets.client-id || vars.STAFFBASE_ACTIONS_CLIENT_ID }}
+      private-key: ${{ secrets.private-key || secrets.STAFFBASE_ACTIONS_PRIVATE_KEY }}
+      goproxy: ${{ secrets.goproxy }}
+
   # The one check a ruleset requires. It always runs, so it never reports as skipped, and it
-  # fails unless the plan and every job succeeded, and the scan wherever it ran.
+  # fails unless the plan and every job succeeded, and the scan and the clients wherever they ran.
   done:
     name: done
-    needs: [plan, run, sonar]
+    needs: [plan, run, sonar, clients]
     if: always()
     runs-on: ubuntu-slim
     permissions: {}
@@ -225,11 +257,14 @@ jobs:
           PLAN_RESULT: ${{ needs.plan.result }}
           RUN_RESULT: ${{ needs.run.result }}
           SONAR_RESULT: ${{ needs.sonar.result }}
+          CLIENTS_RESULT: ${{ needs.clients.result }}
         run: |
-          echo "plan: ${PLAN_RESULT}, jobs: ${RUN_RESULT}, sonar: ${SONAR_RESULT}"
-          # skipped: the scan is off, or the run is a merge group
+          echo "plan: ${PLAN_RESULT}, jobs: ${RUN_RESULT}, sonar: ${SONAR_RESULT}, clients: ${CLIENTS_RESULT}"
+          # skipped: the scan is off, or the run is a merge group; there are no clients, or the
+          # run is no pull request
           if [ "$PLAN_RESULT" != "success" ] || [ "$RUN_RESULT" != "success" ] \
-            || { [ "$SONAR_RESULT" != "success" ] && [ "$SONAR_RESULT" != "skipped" ]; }; then
-            echo "::error::CI did not pass (plan: ${PLAN_RESULT}, jobs: ${RUN_RESULT}, sonar: ${SONAR_RESULT})."
+            || { [ "$SONAR_RESULT" != "success" ] && [ "$SONAR_RESULT" != "skipped" ]; } \
+            || { [ "$CLIENTS_RESULT" != "success" ] && [ "$CLIENTS_RESULT" != "skipped" ]; }; then
+            echo "::error::CI did not pass (plan: ${PLAN_RESULT}, jobs: ${RUN_RESULT}, sonar: ${SONAR_RESULT}, clients: ${CLIENTS_RESULT})."
             exit 1
           fi
