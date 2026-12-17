@@ -376,10 +376,8 @@ jobs:
       # optional: files which should be updated for prod
       gitops-prod: |-
         your files
-      # optional: runner for single-arch builds, and for the amd64 build and the merge job when multi-arch is true, default: ubuntu-26.04
-      runs-on: my-8-core-runner
-      # optional: runner for the arm64 build when multi-arch is true, default: runs-on with -arm appended
-      runs-on-arm64: my-8-core-arm64-runner
+      # optional: runner for single-arch builds and the merge job; with multi-arch, amd64 builds on it and arm64 on the same name with -arm appended, default: ubuntu-26.04
+      runs-on: ubuntu-26.04-8core
       # optional: build linux/amd64 and linux/arm64 natively via a job matrix and merge them into one multi-arch image, default: false
       multi-arch: true
       # optional: base name of the artifact carrying the per-arch digests, only change it when building more than one multi-arch image in a workflow, default: docker-digests
