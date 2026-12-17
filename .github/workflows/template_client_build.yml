@@ -196,11 +196,17 @@ jobs:
       # Everybody who can read the repository can download an artifact, so nothing of .git is
       # in it, and none of .npmrc, .netrc, .env, .env.* and gha-creds-*.json. A build that
       # writes a secret into another ignored file names it in exclude.
+      #
+      # Always, also after a build that failed: that one is saved as failed. A run can be
+      # repeated and an artifact outlives the attempt that made it, so a client that built in
+      # the first attempt and fails in the second must not count with its first build.
       # TODO: pin to the first release of Staffbase/client-build-action. The SHA below is a placeholder.
       - name: Save Client
+        if: always()
         uses: Staffbase/client-build-action/save@0000000000000000000000000000000000000000 # v0.0.0
         with:
           name: ${{ matrix.client.name }}
+          result: ${{ steps.client.outputs.result }}
           version: ${{ steps.client.outputs.version }}
           sha: ${{ steps.client.outputs.sha }}
           tag: ${{ steps.client.outputs.tag }}
@@ -255,6 +261,9 @@ jobs:
       # The checkout as the build left it: for a release the commit the build made is checked
       # out, and the output of the build is put back. A saved build that does not fit its
       # commit fails here. No command of the project runs in this job before the publish.
+      # What the build job saved is looked at before it reaches the checkout (nothing of .git,
+      # nothing through a symbolic link), and the tools are installed first, from the mise
+      # configuration of the commit checked out above, not from one the build brings.
       # TODO: pin to the first release of Staffbase/client-build-action. The SHA below is a placeholder.
       - name: Restore Client
         id: client

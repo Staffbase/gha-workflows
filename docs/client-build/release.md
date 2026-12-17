@@ -45,9 +45,9 @@ after:    main:  A ── B ── X ── Y               the sources hold 1.5
 | 5 | | Commit | `Y`: `Release client <name> 1.5.0`, on top of `X`, with everything the command changed. Not pushed. |
 | 6 | | Verify | `Y` has to hold `1.5.0` in every place `version-command` prints. Otherwise `Y` is undone and the release stops. |
 | 7 | | Tag check | The name of the tag has to be one git can take next to the tags that exist. |
-| 8 | | Save | `Y` and what the build left and git ignores are saved for the publish job. A client that is out already is saved the same way: its commit, and no files. |
+| 8 | | Save | `Y` and what the build left and git ignores are saved for the publish job. A client that is out already is saved the same way: its commit, and no files. A build that failed is saved as failed, so that a run that is repeated does not count what an earlier attempt built. |
 | 9 | Clients Ready | | Are all clients built, or out already? If one is missing, the release stops here: nothing is published, tagged or pushed for any client. |
-| 10 | Publish Client | Restore | A fresh checkout of `X`, then `Y` and what the build saved. Nothing is built again. |
+| 10 | Publish Client | Restore | A fresh checkout of `X` and the tools of its mise configuration, then `Y` and what the build saved, which is looked at before it reaches the checkout. Nothing is built again. |
 | 11 | | Publish | First the tag of the client is asked again: on `Y` means the client is out, and nothing is published. Otherwise npm and Gradle: published as `1.5.0`. npm puts a stable version on `latest`. Go: nothing is uploaded. |
 | 12 | | Tag | The tag of the client is pushed and names `Y`. For Go this is the publish. A tag that is there already is left as it is. |
 | 13 | Land Clients | | The commits `Y` of all clients are brought onto the branch the release was cut from (`release-branch`, default: the default branch), with one push. |
