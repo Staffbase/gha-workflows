@@ -16,7 +16,7 @@ on:
           dist-tag (npm; empty means dev for a build that is no release),
           gradle-task (default publish),
           gradle-version-property (default version),
-          tag-prefix (prefix of the tag of a released client; empty means <working-directory>/v),
+          tag-prefix (prefix of the tag of a released client; empty means <working-directory>/v, the path inside the repository),
           exclude (whitespace-separated paths from the repository root that the publish does not need, for example sdk/typescript/node_modules).
         required: true
         type: string

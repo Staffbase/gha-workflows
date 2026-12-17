@@ -331,7 +331,7 @@ jobs:
             "working-directory": "sdk/go",
             "build-command": "mise run client:go",
             "check-command": "mise run client:go:check",
-            "version-command": "yq '.info.version' ../../api/openapi.yaml; cat VERSION",
+            "version-command": "yq '.info.version' ../../api/openapi.yaml; grep . VERSION",
             "tag-prefix": "clients/go/v"
           },
           {
@@ -349,7 +349,7 @@ jobs:
             "name": "java",
             "working-directory": "sdk/java",
             "build-command": "mise run client:java",
-            "version-command": "yq '.info.version' ../../api/openapi.yaml; sed -n 's/^version=//p' gradle.properties",
+            "version-command": "yq '.info.version' ../../api/openapi.yaml; sed -n 's/^version=//p' gradle.properties | grep .",
             "publish": "gradle",
             "package": "<your-group>:<your-artifact>",
             "gradle-task": "publishMavenPublicationToGarRepository",

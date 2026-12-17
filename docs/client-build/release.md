@@ -21,7 +21,7 @@ A release is the only build that writes a version. It writes it into the sources
 | a file of the client, like `VERSION`, `package.json` or `gradle.properties` | `build-command` | `version-command`, the package manager, code that uses the client |
 | the module path of a Go client, `/v2` from major version 2 on | `build-command` | Go |
 
-The version has to be in the spec and in the file of the client, both. `version-command` prints it once for each, and a release cannot do without that command: nothing else shows that the version is in the sources.
+The version has to be in the spec and in the file of the client, both. `version-command` prints it once for each, and a release cannot do without that command: nothing else shows that the version is in the sources. Every reader in that command has to print a version or fail: `cat VERSION` prints nothing for an empty file, and a release that wrote its version into the spec only would pass. So `grep . VERSION`, which fails when there is nothing to print.
 
 ## What happens
 
@@ -97,9 +97,9 @@ version=1.4.0
 
 | Client | `version-command`, run in the directory of the client |
 | ------ | ----------------------------------------------------- |
-| Go | `yq '.info.version' ../../api/openapi.yaml; cat VERSION` |
+| Go | `yq '.info.version' ../../api/openapi.yaml; grep . VERSION` |
 | npm | `yq '.info.version' ../../api/openapi.yaml; jq -r '.version' package.json` |
-| Gradle | `yq '.info.version' ../../api/openapi.yaml; sed -n 's/^version=//p' gradle.properties` |
+| Gradle | `yq '.info.version' ../../api/openapi.yaml; sed -n 's/^version=//p' gradle.properties | grep .` |
 
 The command is one task of the repository, here a mise task. The same task runs on a laptop, where `RELEASE` is not set:
 
@@ -127,7 +127,7 @@ go build ./... && go vet ./... && go test ./...
             "name": "go",
             "working-directory": "sdk/go",
             "build-command": "mise run client:go",
-            "version-command": "yq '.info.version' ../../api/openapi.yaml; cat VERSION"
+            "version-command": "yq '.info.version' ../../api/openapi.yaml; grep . VERSION"
           }
         ]
 ```
@@ -228,6 +228,7 @@ A fix release of an older line is cut from its own branch. It is published and t
 | the sources are out of date at `X` | fails at step 3, nothing is written | regenerate in a pull request and release that commit |
 | the spec and the file of the client hold different versions at `X` | fails before step 3 | bring them in line in a pull request |
 | the command writes no version, or only into one of the places | fails at step 6, `Y` is undone | write `VERSION` in every place `version-command` reads |
+| the release changes a file inside a submodule | fails after step 4, nothing is committed | write the version into files of the repository itself |
 | the version is written to a file that git ignores | fails at step 6: `Y` does not hold it | commit the file |
 | the tag of the client names another commit | fails at step 7: the version was used for other code | release a new version |
 | one client fails in steps 1 to 8 | step 9 finds it missing: no client is published, tagged or brought to the branch | fix it and release again, under the same version |
