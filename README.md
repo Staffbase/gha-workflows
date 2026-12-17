@@ -286,7 +286,7 @@ The client has a tag of its own, next to the tag of the release, for three reaso
 | push to a branch | empty | `<version in the sources>-<short sha>` | none |
 | release | set by the caller | the input, like `1.5.0`, which the release writes into the sources | `<working-directory>/v<version>` |
 
-A build that is no release goes to the npm dist-tag `dev`. A release without a `dist-tag` goes to `latest`; a prerelease like `1.4.0-rc.1` has to name its `dist-tag`, or the publish fails before it starts. Without a `version-command` a build that is no release is versioned by its commit SHA, and for npm, which takes no bare SHA, as `0.0.0-sha-<sha>`.
+A build that is no release goes to the npm dist-tag `dev`. A release without a `dist-tag` goes to `latest`; a prerelease like `1.4.0-rc.1` has to name its `dist-tag`, or the publish fails before it starts. A client with an `ecosystem` needs a `version-command`: it is published as the version its sources hold plus the commit, and without the command its build fails before it starts.
 
 What a build left goes from its job to the publish job as a workflow artifact: the files git ignores, and for a release the commit it made. Everybody who can read the repository can download an artifact. So nothing of `.git` is saved, and none of `.npmrc`, `.netrc`, `.env`, `.env.*` and `gha-creds-*.json`. A build that writes a secret into another ignored file has to name that file in `exclude`, which also keeps out what the publish does not need, like `node_modules`.
 
@@ -320,7 +320,7 @@ jobs:
     with:
       # the clients of the repository, one entry each. name, working-directory and build-command are required.
       # optional per client: check-command (default: none, the client is not checked),
-      # version-command (default: none, a build that is no release is versioned by its commit SHA; a release needs it),
+      # version-command (default: none; a release needs it, and so does a client with an ecosystem),
       # ecosystem: npm or gradle (default: none, nothing is published), package (default: the name in package.json for npm, none for gradle),
       # dist-tag (default: dev for a build that is no release, npm's own choice for a release), gradle-task (default: publish),
       # gradle-version-property (default: version), tag-prefix (default: <working-directory>/v), exclude (default: none)

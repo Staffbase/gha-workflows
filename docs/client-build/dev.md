@@ -46,7 +46,7 @@ A client without a `check-command` is not checked. Its sources are then only loo
 - Every commit gives a new version. Two builds of the same commit give the same one, and the second publish is skipped.
 - It is a prerelease of `1.5.0`, so it sorts below `1.5.0`. Ask for it by its exact version, not by a range.
 
-Without a `version-command` the version is the commit SHA, and for npm `0.0.0-sha-<sha>`.
+A client that is published, one with an `ecosystem`, has to have a `version-command`. Without it the build fails before it starts: there is no version to publish under, and none is made up.
 
 ## What happens
 
@@ -97,6 +97,7 @@ Generated sources that are not committed, because the published package carries 
 | the command writes a version, although `RELEASE` is `false` | the build fails at step 5: write it only where `RELEASE` is `true` |
 | the spec and the version file hold different versions | the build fails at step 3, nothing is built |
 | `version-command` prints no semantic version | the build fails at step 3, nothing is published |
+| a client with an `ecosystem` has no `version-command` | the build fails before step 1, nothing is published: pass it |
 | the command commits or checks out something | the build fails at step 4 |
 | one client fails to build | step 7 finds it missing: no client of this run is published |
 | the build writes a secret into a file that git ignores | the file would be saved in step 6, in an artifact every reader of the repository can download. `.npmrc`, `.netrc`, `.env`, `.env.*` and `gha-creds-*.json` are never saved; name any other such file in `exclude` |

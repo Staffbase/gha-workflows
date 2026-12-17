@@ -69,4 +69,5 @@ For Go the version comes from git, not from the build: Go takes the newest clien
 | one client fails to build | step 7 finds it missing: no client of this run is published |
 | the spec and the version file hold different versions | the build fails at step 3, nothing is built |
 | `version-command` prints no semantic version | the build fails at step 3, nothing is published |
+| a client with an `ecosystem` has no `version-command` | the build fails before step 1, nothing is published: pass it |
 | the last release did not reach the branch | the builds keep the version of the release before, until its commit is merged, see [release](release.md#what-can-go-wrong) |

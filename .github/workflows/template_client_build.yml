@@ -10,7 +10,7 @@ on:
           working-directory (required; where the commands of the client run. It has to exist: no layout is assumed),
           build-command (required; the one command that builds the client, for example mise run client:go),
           check-command (the command a pull request without the dev label runs, for example mise run client:go:check. Empty checks nothing),
-          version-command (prints the version the sources hold, once for every place it is kept in. A release needs it),
+          version-command (prints the version the sources hold, once for every place it is kept in. A release needs it, and so does a client with an ecosystem),
           ecosystem (npm or gradle: the registry format the client is published in. Empty publishes nothing: the client is consumed from the repository, like a Go module),
           package (npm: the name, empty reads package.json. gradle: <group>:<artifact>),
           dist-tag (npm; empty means dev for a build that is no release),
@@ -147,6 +147,19 @@ jobs:
       GOPROXY: ${{ secrets.goproxy }}
       GONOSUMDB: ${{ inputs.gonosumdb }}
     steps:
+      # A client that is published has its version in its sources: every build is published as
+      # that version plus the commit, 1.5.0-3f2a9c1, and only a release writes a new one. Without
+      # a version-command there is no version to publish under, and none is made up: the build
+      # stops before it starts.
+      - name: Check Version Command
+        if: matrix.client.ecosystem != '' && matrix.client.version-command == ''
+        env:
+          NAME: ${{ matrix.client.name }}
+          ECOSYSTEM: ${{ matrix.client.ecosystem }}
+        run: |
+          echo "::error::Client ${NAME} is published (ecosystem ${ECOSYSTEM}) and has no version-command. Pass the command that prints the version its sources hold: every build is published as that version plus the commit."
+          exit 1
+
       # The commit by its SHA, not the branch by its name: every job of this run has to work on
       # the same commit, and a branch may move while the run waits. For a pull request it is
       # the commit of the branch and not the merge commit: the version of the build names the
@@ -206,7 +219,8 @@ jobs:
         uses: Staffbase/client-build-action/save@0000000000000000000000000000000000000000 # v0.0.0
         with:
           name: ${{ matrix.client.name }}
-          result: ${{ steps.client.outputs.result }}
+          # A build that never started has no result, and is saved as failed like one that did.
+          result: ${{ steps.client.outputs.result || 'failed' }}
           version: ${{ steps.client.outputs.version }}
           sha: ${{ steps.client.outputs.sha }}
           tag: ${{ steps.client.outputs.tag }}
@@ -295,8 +309,8 @@ jobs:
       #   - any other build: the version the sources hold plus the commit, 1.5.0-3f2a9c1. Only a
       #     release writes a new version into the sources, so that is the version of the last
       #     release, and the commit tells the builds after it apart. On the dist-tag dev for npm.
-      #   - without a version-command: the commit SHA. npm takes no bare SHA as a version, so
-      #     there the SHA is the prerelease part of 0.0.0.
+      # There is no third kind: a client that is published has a version-command, the build job
+      # checks it.
       # A release passes no dist-tag unless the client names one: npm then publishes to latest
       # under its own rules, and the publish action refuses a prerelease that would land there.
       # There is no publish command of the caller: the publish action runs the npm or the Gradle
@@ -308,7 +322,7 @@ jobs:
         with:
           ecosystem: ${{ matrix.client.ecosystem }}
           working-directory: ${{ matrix.client.working-directory }}
-          version: ${{ (inputs.version == '' && matrix.client.version-command == '' && matrix.client.ecosystem == 'npm' && format('0.0.0-sha-{0}', steps.client.outputs.sha)) || steps.client.outputs.version }}
+          version: ${{ steps.client.outputs.version }}
           package: ${{ matrix.client.package }}
           dist-tag: ${{ matrix.client.dist-tag || (inputs.version == '' && 'dev' || '') }}
           gradle-task: ${{ matrix.client.gradle-task || 'publish' }}
