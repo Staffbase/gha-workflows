@@ -26,6 +26,14 @@ on:
       additional-plugins:
         required: false
         type: string
+      gar-registry:
+        description: 'Google Artifact Registry npm endpoint to authenticate against. Keyed to the project prefix so the token also reaches /npm-upstream/ tarball URLs. Both gar-registry and service-account must be set to enable Artifact Registry authentication.'
+        required: false
+        type: string
+      service-account:
+        description: 'Google Cloud service account to impersonate via Workload Identity Federation. Read access to Artifact Registry is enough. Both gar-registry and service-account must be set to enable Artifact Registry authentication.'
+        required: false
+        type: string
     secrets:
       aws-access-key-id:
         required: false
@@ -42,10 +50,19 @@ jobs:
     runs-on: ubuntu-slim
     permissions:
       contents: read
+      id-token: write
 
     steps:
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
+      - name: Log in to Artifact Registry
+        if: inputs.gar-registry != '' && inputs.service-account != ''
+        uses: Staffbase/setup-artifact-registry-action@4e433ad228e04a5c9a9a3f9a59de9c4e2e7148e1 # v1.0.0
+        with:
+          configure: npm
+          npm-registry: ${{ inputs.gar-registry }}
+          service-account: ${{ inputs.service-account }}
 
       - name: Build and Publish Site
         uses: Staffbase/backstage-techdocs-action@8767e3d6b429b73c3513aedaff3fb890111f358f # v0.2.4

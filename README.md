@@ -818,6 +818,8 @@ jobs:
 <details>
 <summary>This GitHub Action can be used for generating and publishing Backstage TechDocs.</summary>
 
+When both `gar-registry` and `service-account` are set, this workflow authenticates to Google Artifact Registry via Workload Identity Federation so repositories whose `.npmrc` resolves npm packages from Artifact Registry can install `@techdocs/cli`. If either input is omitted, Artifact Registry authentication is skipped. The calling job must grant `id-token: write` (missing it fails the run at the planning stage with `startup_failure`).
+
 ```yml
 name: TechDocs
 
@@ -837,7 +839,13 @@ jobs:
     uses: Staffbase/gha-workflows/.github/workflows/template_techdocs.yml@ce2265959db16544b074bd89b18cd7ec9110da8b # v21.0.0
     permissions:
       contents: read
+      # Required for OIDC authentication to Google Artifact Registry
+      id-token: write
     with:
+      # optional: Google Artifact Registry npm endpoint to authenticate against, keyed to the project prefix so /npm-upstream/ tarballs also authenticate (default: none, skips Artifact Registry auth when unset)
+      gar-registry: 'https://europe-npm.pkg.dev/<your-project>/'
+      # optional: Google Cloud service account to impersonate for Artifact Registry (default: none, skips Artifact Registry auth when unset)
+      service-account: '<your-service-account>@<your-project>.iam.gserviceaccount.com'
       # optional: kind of the Backstage entity, default: Component
       # ref: https://backstage.io/docs/features/software-catalog/descriptor-format#contents
       entity-kind: Component
