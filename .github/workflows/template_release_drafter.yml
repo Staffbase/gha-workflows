@@ -73,14 +73,28 @@ jobs:
           client-id: ${{ secrets.client_id }}
           private-key: ${{ secrets.private_key }}
 
+      # The author of a commit is free text, and a merge commit has the author of whoever merged.
+      # So the pull request that the pushed commit merged is asked who opened it.
+      - name: Find Dependabot Pull Request
+        id: dependabot
+        if: ${{ inputs.publish-dependabot && github.event_name == 'push' }}
+        env:
+          GH_TOKEN: ${{ steps.get_token.outputs.token || secrets.token || github.token }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          merged=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${COMMIT}/pulls" \
+            --jq '[.[] | select(.merged_at != null and .merge_commit_sha == env.COMMIT and .user.login == "dependabot[bot]")] | length')
+          if [[ "$merged" -gt 0 ]]; then
+            echo "merged=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Update Release
         uses: release-drafter/release-drafter@d1a19e60e81a7e650d00a7de9277f87e439117ea # v7.11.0
         with:
           token: ${{ steps.get_token.outputs.token || secrets.token || github.token }}
           config-name: ${{ inputs.config-name }}
           name: ${{ inputs.name }}
-          # head_commit is the squashed commit of a merged pull request, and Dependabot is its author.
-          publish: ${{ inputs.publish || (inputs.publish-dependabot && github.event.head_commit.author.name == 'dependabot[bot]') }}
+          publish: ${{ inputs.publish || steps.dependabot.outputs.merged == 'true' }}
           tag: ${{ inputs.tag }}
           version: ${{ inputs.version }}
           prerelease: ${{ inputs.prerelease }}
@@ -88,4 +102,4 @@ jobs:
           # A release for Dependabot ends at the commit of its run, unless the caller names a commitish.
           # With the tip of the branch, the first of several merges in a row would release them all and
           # the runs queued behind it would each publish a release without changes.
-          commitish: ${{ inputs.commitish || (inputs.publish-dependabot && github.event.head_commit.author.name == 'dependabot[bot]' && github.sha) || '' }}
+          commitish: ${{ inputs.commitish || (steps.dependabot.outputs.merged == 'true' && github.sha) || '' }}
