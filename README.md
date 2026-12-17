@@ -259,7 +259,9 @@ A command can be replaced by a YAML map with `run` and any of `tools`, `prepare`
 
 Each job installs its `tools`, gets read access to Google Artifact Registry (the token reaches npm and Gradle as `NODE_AUTH_TOKEN` and `ORG_GRADLE_PROJECT_garPassword`), runs `prepare` in the repository root and then its command. A tool takes its version from the repository (`go.mod`, `.nvmrc`, `packageManager`, ...) or from `<tool>@<version>`, never "latest".
 
-The checks are named after the calling job: `ci / lint (api)`, `ci / test-integration`, and `ci / done`, which fails unless every job passed and never reports as skipped. Require `ci / done` in a ruleset. The calling job must grant `id-token: write` unless `artifact-registry` is `false`.
+`sonar` adds the static analysis: one SonarCloud scan of the repository, as `ci / sonar`, once every job passed. The repository holds a `sonar-project.properties`, and the token comes from the `sonar-token` secret, or from `SONARCLOUD_TOKEN` with `secrets: inherit`. `coverage` is the file name of the coverage reports the jobs write: every job hands them to the scan, at the path they were written to, which is the path `sonar-project.properties` names. The scan is left out for a merge group and for a pull request that gets no secrets (a fork, Dependabot); anywhere else a missing token fails it. The quality gate is reported by the check of SonarCloud itself. The workflow has to run for pushes to the default branch as well, which is what SonarCloud compares a pull request with.
+
+The checks are named after the calling job: `ci / lint (api)`, `ci / test-integration`, and `ci / done`, which fails unless every job and the scan passed and never reports as skipped. Require `ci / done` in a ruleset. The calling job must grant `id-token: write` unless `artifact-registry` is `false`.
 
 ```yml
 name: CI
@@ -294,7 +296,7 @@ jobs:
       lint: golangci-lint run ./...
       # optional: command that tests one service, here in the long form (default: off)
       test: |
-        run: go test -race ./...
+        run: go test -race -coverprofile=coverage.out ./...
         runs-on: ubuntu-24.04-arm
         timeout-minutes: 30
         env:
@@ -316,9 +318,15 @@ jobs:
       timeout-minutes: 20
       # optional: give every job read access to Google Artifact Registry (default: true)
       artifact-registry: false
+      # optional: run the SonarCloud scan once the jobs passed (default: false)
+      sonar: true
+      # optional: file name of the coverage reports the jobs hand to the scan (default: none)
+      coverage: coverage.out
     secrets:
       # optional: GOPROXY for every job
       goproxy: ${{ <your-goproxy> }}
+      # optional: token of SonarCloud (default: the SONARCLOUD_TOKEN secret, which needs secrets: inherit)
+      sonar-token: ${{ <your-sonar-token> }}
 ```
 
 </details>

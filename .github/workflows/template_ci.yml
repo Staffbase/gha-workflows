@@ -53,8 +53,21 @@ on:
         required: false
         type: boolean
         default: true
+      sonar:
+        description: 'Run the SonarCloud scan once the jobs passed. The repository holds a sonar-project.properties, and the token comes from the sonar-token secret.'
+        required: false
+        type: boolean
+        default: false
+      coverage:
+        description: 'File name of the coverage report a job writes, like coverage.out or coverage/lcov.info. Every job hands the reports of that name to the SonarCloud scan, at the path they were written to. Only read when sonar is true.'
+        required: false
+        type: string
+        default: ''
     secrets:
       goproxy:
+        required: false
+      sonar-token:
+        description: 'Token of SonarCloud. Empty uses the SONARCLOUD_TOKEN secret, which needs secrets: inherit.'
         required: false
 
 jobs:
@@ -128,11 +141,80 @@ jobs:
           COMMAND: ${{ matrix.job.run }}
         run: bash -eo pipefail -c "$COMMAND"
 
+      # The scan runs in a job of its own and reads the coverage this job measured. The pattern
+      # starts with a wildcard, so the artifact keeps the path from the repository root, and the
+      # scan finds each report where sonar-project.properties names it.
+      - name: Upload Coverage
+        if: inputs.sonar && inputs.coverage != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-${{ strategy.job-index }}
+          path: '**/${{ inputs.coverage }}'
+          if-no-files-found: ignore
+          # a job that is run again replaces what its first attempt left
+          overwrite: true
+          retention-days: 1
+
+  # Static analysis: one scan of the repository, once every job passed, with the coverage the
+  # jobs measured. The rules, the sources and the paths of the coverage reports are in the
+  # sonar-project.properties of the repository. Not for a merge group, which is neither a pull
+  # request nor a branch to SonarCloud.
+  sonar:
+    name: sonar
+    needs: run
+    if: ${{ inputs.sonar && github.event_name != 'merge_group' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    steps:
+      # A pull request from a fork or from Dependabot gets no secrets: there the scan is left
+      # out instead of failing a check its author cannot fix. Anywhere else a missing token is a
+      # repository that turned the scan on without it, and that fails.
+      - name: Check Token
+        id: token
+        env:
+          SONAR_TOKEN: ${{ secrets.sonar-token || secrets.SONARCLOUD_TOKEN }}
+          FORK: ${{ github.event.pull_request.head.repo.fork }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          if [ -n "$SONAR_TOKEN" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          elif [ "$FORK" = "true" ] || [ "$ACTOR" = "dependabot[bot]" ]; then
+            echo "::warning::This run gets no secrets, so the SonarCloud scan is left out."
+          else
+            echo "::error::sonar is on, but there is no token: pass the sonar-token secret, or SONARCLOUD_TOKEN with secrets: inherit."
+            exit 1
+          fi
+
+      # The whole history: SonarCloud reads it to tell new code from old and to name authors.
+      - name: Checkout
+        if: steps.token.outputs.present == 'true'
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download Coverage
+        if: steps.token.outputs.present == 'true' && inputs.coverage != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-*
+          merge-multiple: true
+
+      - name: SonarCloud Scan
+        if: steps.token.outputs.present == 'true'
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SONAR_TOKEN: ${{ secrets.sonar-token || secrets.SONARCLOUD_TOKEN }}
+
   # The one check a ruleset requires. It always runs, so it never reports as skipped, and it
-  # fails unless the plan and every job succeeded.
+  # fails unless the plan and every job succeeded, and the scan wherever it ran.
   done:
     name: done
-    needs: [plan, run]
+    needs: [plan, run, sonar]
     if: always()
     runs-on: ubuntu-slim
     permissions: {}
@@ -142,9 +224,12 @@ jobs:
         env:
           PLAN_RESULT: ${{ needs.plan.result }}
           RUN_RESULT: ${{ needs.run.result }}
+          SONAR_RESULT: ${{ needs.sonar.result }}
         run: |
-          echo "plan: ${PLAN_RESULT}, jobs: ${RUN_RESULT}"
-          if [ "$PLAN_RESULT" != "success" ] || [ "$RUN_RESULT" != "success" ]; then
-            echo "::error::CI did not pass (plan: ${PLAN_RESULT}, jobs: ${RUN_RESULT})."
+          echo "plan: ${PLAN_RESULT}, jobs: ${RUN_RESULT}, sonar: ${SONAR_RESULT}"
+          # skipped: the scan is off, or the run is a merge group
+          if [ "$PLAN_RESULT" != "success" ] || [ "$RUN_RESULT" != "success" ] \
+            || { [ "$SONAR_RESULT" != "success" ] && [ "$SONAR_RESULT" != "skipped" ]; }; then
+            echo "::error::CI did not pass (plan: ${PLAN_RESULT}, jobs: ${RUN_RESULT}, sonar: ${SONAR_RESULT})."
             exit 1
           fi
