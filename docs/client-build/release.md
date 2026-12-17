@@ -1,7 +1,7 @@
 # Client build: release
 
 How `template_client_build.yml` releases the clients.
-The other two flows: [pull request (dev)](dev.md) and [main](main.md).
+The other two flows: [pull request (dev)](dev.md) and [main](main.md). The commands it calls: [tasks](tasks.md).
 
 ## When it runs
 
@@ -111,13 +111,26 @@ The file of a Gradle client, `sdk/kotlin/gradle.properties`:
 version=1.4.0
 ```
 
-| Client | `version-command`, run in the directory of the client |
-| ------ | ----------------------------------------------------- |
-| Go | `yq '.info.version' ../../api/openapi.yaml; grep . VERSION` |
-| npm | `yq '.info.version' ../../api/openapi.yaml; jq -r '.version' package.json` |
-| Gradle | `yq '.info.version' ../../api/openapi.yaml; sed -n 's/^version=//p' gradle.properties | grep .` |
+The version is read by a task of the repository, here a mise task. It prints one line for every place, and nothing else:
 
-The command is one task of the repository, here a mise task. The same task runs on a laptop, where `RELEASE` is not set:
+```toml
+[tasks."client:go:version"]
+description = "Prints the version of the Go client, once for each place it is kept in"
+dir = "{{config_root}}/sdk/go"
+quiet = true
+run = '''
+yq '.info.version' ../../api/openapi.yaml
+grep . VERSION
+'''
+```
+
+| Client | Second line of the task, which reads the file of the client |
+| ------ | ----------------------------------------------------------- |
+| Go | `grep . VERSION` |
+| npm | `jq -r '.version' package.json` |
+| Gradle | `sed -n 's/^version=//p' gradle.properties \| grep .` |
+
+The build is a task too. The same task runs on a laptop, where `RELEASE` is not set:
 
 ```toml
 [tasks."client:go"]
@@ -141,8 +154,10 @@ go build ./... && go vet ./... && go test ./...
         - name: go
           working-directory: sdk/go
           build-command: mise run client:go
-          version-command: yq '.info.version' ../../api/openapi.yaml; grep . VERSION
+          version-command: mise run client:go:version
 ```
+
+All tasks of a client in one file, and how to run them before a push: [tasks](tasks.md).
 
 An npm client writes its file with `npm pkg set "version=${VERSION}"`, a Gradle client with `sed -i.bak "s/^version=.*/version=${VERSION}/" gradle.properties && rm gradle.properties.bak`.
 

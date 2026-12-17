@@ -1,7 +1,7 @@
 # Client build: pull request (dev)
 
 How `template_client_build.yml` checks and builds the clients for a pull request.
-The other two flows: [main](main.md) and [release](release.md).
+The other two flows: [main](main.md) and [release](release.md). The commands it calls: [tasks](tasks.md).
 
 ## When it runs
 
@@ -41,7 +41,7 @@ A client without a `check-command` is not checked. Its sources are then only loo
 <version the sources hold>-<short SHA of the commit>        1.5.0-3f2a9c1
 ```
 
-- The first part is read with `version-command`, for example `yq .info.version ../../api/openapi.yaml; grep . VERSION`: a line for every place the version is kept in, and the places have to agree. It is the version the last release wrote. A pull request never writes a version.
+- The first part is read with `version-command`, for example `mise run client:go:version`, a [task of the repository](tasks.md#the-version-task) that prints a line for every place the version is kept in. The places have to agree. It is the version the last release wrote. A pull request never writes a version.
 - The second part is the commit that was built, seven characters. A short SHA that is all digits gets longer until it has a letter, because `1.5.0-0123456` is no semantic version.
 - Every commit gives a new version. Two builds of the same commit give the same one, and the second publish is skipped.
 - It is a prerelease of `1.5.0`, so it sorts below `1.5.0`. Ask for it by its exact version, not by a range.

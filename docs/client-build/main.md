@@ -1,7 +1,7 @@
 # Client build: main
 
 How `template_client_build.yml` builds the clients for a push to the main branch.
-The other two flows: [pull request (dev)](dev.md) and [release](release.md).
+The other two flows: [pull request (dev)](dev.md) and [release](release.md). The commands it calls: [tasks](tasks.md).
 
 ## When it runs
 

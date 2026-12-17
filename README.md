@@ -255,7 +255,7 @@ jobs:
 
 One call builds all clients of a repository: `clients` lists them, and each entry names the directory of the client and its commands. The workflow knows no language, assumes no layout and derives no version. How a client is checked, generated, built and tested is one command of its repository: a mise task, a script, a make target. The workflow does not look inside.
 
-Each of the three flows has a page of its own, step by step: [pull request (dev)](docs/client-build/dev.md), [main](docs/client-build/main.md) and [release](docs/client-build/release.md).
+Each of the three flows has a page of its own, step by step: [pull request (dev)](docs/client-build/dev.md), [main](docs/client-build/main.md) and [release](docs/client-build/release.md). The commands of a client, as mise tasks of its repository, are on a fourth: [tasks](docs/client-build/tasks.md).
 
 The jobs of a run, in this order:
 
@@ -330,13 +330,13 @@ jobs:
           working-directory: sdk/go
           build-command: mise run client:go
           check-command: mise run client:go:check
-          version-command: yq '.info.version' ../../api/openapi.yaml; grep . VERSION
+          version-command: mise run client:go:version
           tag-prefix: clients/go/v
         - name: typescript
           working-directory: sdk/typescript
           build-command: mise run client:typescript
           check-command: mise run client:typescript:check
-          version-command: yq '.info.version' ../../api/openapi.yaml; jq -r '.version' package.json
+          version-command: mise run client:typescript:version
           ecosystem: npm
           package: '@<your-scope>/<your-package>'
           dist-tag: next
@@ -344,7 +344,7 @@ jobs:
         - name: java
           working-directory: sdk/java
           build-command: mise run client:java
-          version-command: yq '.info.version' ../../api/openapi.yaml; sed -n 's/^version=//p' gradle.properties | grep .
+          version-command: mise run client:java:version
           ecosystem: gradle
           package: '<your-group>:<your-artifact>'
           gradle-task: publishMavenPublicationToGarRepository
