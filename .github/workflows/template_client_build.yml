@@ -5,7 +5,7 @@ on:
     inputs:
       clients:
         description: >-
-          The clients of the repository, as a JSON list with one entry per client. Keys of an entry:
+          The clients of the repository, as a YAML list with one entry per client. Keys of an entry:
           name (required; for example go, used in messages and in the commit of a release),
           working-directory (required; where the commands of the client run. It has to exist: no layout is assumed),
           build-command (required; the one command that builds the client, for example mise run client:go),
@@ -65,6 +65,7 @@ on:
 
 # The jobs, and why they are apart:
 #
+#   list      Reads the list of clients for the jobs below.
 #   check     A pull request without the dev label. Each client runs its check-command: are the
 #             committed sources of the client still what the spec gives? Nothing is published.
 #   build     Each client, in a job of its own, runs its build-command and saves what it built.
@@ -77,8 +78,39 @@ on:
 #   land      A release only, last: the commits the release made go onto the release branch,
 #             all with one push.
 jobs:
+  # The list of clients is YAML in the file of the caller, like every other list there, and a
+  # matrix takes JSON. This job reads the list once and hands it to the jobs below. JSON is YAML
+  # too, so a list that is written as JSON reads the same.
+  list:
+    name: Clients
+    runs-on: ubuntu-26.04
+    permissions: {}
+    outputs:
+      clients: ${{ steps.list.outputs.clients }}
+    steps:
+      - name: Read Clients
+        id: list
+        env:
+          CLIENTS: ${{ inputs.clients }}
+        run: |
+          clients=$(yq -o=json -I=0 '.' <<< "$CLIENTS") || {
+            echo "::error::clients is no YAML. A value that starts with @ or holds a colon and a space needs quotes."
+            exit 1
+          }
+          # Every value as a string, so that a bare true or 1.0 is the text the caller wrote.
+          jq -e 'type == "array" and length > 0 and all(.[];
+              type == "object"
+              and all(.[]; type == "string")
+              and (.name // "") != "" and (.["working-directory"] // "") != "" and (.["build-command"] // "") != "")' \
+            <<< "$clients" > /dev/null || {
+            echo "::error::clients has to be a list with at least one entry. Each entry is a map of text values with a name, a working-directory and a build-command; put a value in quotes when YAML reads it as something else, like true or 1.0."
+            exit 1
+          }
+          echo "clients=${clients}" >> "$GITHUB_OUTPUT"
+
   check:
     name: Check Client (${{ matrix.client.name }})
+    needs: list
     # A pull request that does not ask for a build. With the label the build below runs, which
     # shows the same and more.
     if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, inputs.dev-label)
@@ -87,7 +119,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        client: ${{ fromJSON(inputs.clients) }}
+        client: ${{ fromJSON(needs.list.outputs.clients) }}
     permissions:
       contents: read
       id-token: write
@@ -123,6 +155,7 @@ jobs:
 
   build:
     name: Build Client (${{ matrix.client.name }})
+    needs: list
     # A pull request builds only while it carries the dev label; every other event always runs.
     if: >-
       github.event_name != 'pull_request'
@@ -137,7 +170,7 @@ jobs:
       # Each client reports for itself: one that fails does not stop the builds of the others.
       fail-fast: false
       matrix:
-        client: ${{ fromJSON(inputs.clients) }}
+        client: ${{ fromJSON(needs.list.outputs.clients) }}
     # Read only: the build command runs code of the project, and this job can neither publish
     # nor push.
     permissions:
@@ -229,7 +262,7 @@ jobs:
 
   ready:
     name: Clients Ready
-    needs: build
+    needs: [list, build]
     runs-on: ubuntu-slim
     permissions: {}
     outputs:
@@ -244,11 +277,11 @@ jobs:
         id: ready
         uses: Staffbase/client-build-action/ready@0000000000000000000000000000000000000000 # v0.0.0
         with:
-          names: ${{ join(fromJSON(inputs.clients).*.name, ' ') }}
+          names: ${{ join(fromJSON(needs.list.outputs.clients).*.name, ' ') }}
 
   publish:
     name: Publish Client (${{ matrix.client.name }})
-    needs: ready
+    needs: [list, ready]
     if: needs.ready.outputs.built == 'true'
     runs-on: ubuntu-26.04
     continue-on-error: ${{ !inputs.fail-on-error }}
@@ -257,7 +290,7 @@ jobs:
       # of the failed job skips a version the registry already has.
       fail-fast: false
       matrix:
-        client: ${{ fromJSON(inputs.clients) }}
+        client: ${{ fromJSON(needs.list.outputs.clients) }}
     # One lane per client and ref, never cancelled: a publish must not be killed midway.
     concurrency:
       group: client-publish-${{ matrix.client.name }}-${{ github.head_ref || github.ref }}

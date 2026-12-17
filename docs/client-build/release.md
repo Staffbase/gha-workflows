@@ -138,14 +138,10 @@ go build ./... && go vet ./... && go test ./...
 
 ```yml
       clients: |
-        [
-          {
-            "name": "go",
-            "working-directory": "sdk/go",
-            "build-command": "mise run client:go",
-            "version-command": "yq '.info.version' ../../api/openapi.yaml; grep . VERSION"
-          }
-        ]
+        - name: go
+          working-directory: sdk/go
+          build-command: mise run client:go
+          version-command: yq '.info.version' ../../api/openapi.yaml; grep . VERSION
 ```
 
 An npm client writes its file with `npm pkg set "version=${VERSION}"`, a Gradle client with `sed -i.bak "s/^version=.*/version=${VERSION}/" gradle.properties && rm gradle.properties.bak`.

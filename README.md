@@ -324,38 +324,31 @@ jobs:
       # ecosystem: npm or gradle (default: none, nothing is published), package (default: the name in package.json for npm, none for gradle),
       # dist-tag (default: dev for a build that is no release, npm's own choice for a release), gradle-task (default: publish),
       # gradle-version-property (default: version), tag-prefix (default: <working-directory>/v), exclude (default: none)
+      # a value that starts with @ or holds a colon and a space is put in quotes, as YAML asks
       clients: |
-        [
-          {
-            "name": "go",
-            "working-directory": "sdk/go",
-            "build-command": "mise run client:go",
-            "check-command": "mise run client:go:check",
-            "version-command": "yq '.info.version' ../../api/openapi.yaml; grep . VERSION",
-            "tag-prefix": "clients/go/v"
-          },
-          {
-            "name": "typescript",
-            "working-directory": "sdk/typescript",
-            "build-command": "mise run client:typescript",
-            "check-command": "mise run client:typescript:check",
-            "version-command": "yq '.info.version' ../../api/openapi.yaml; jq -r '.version' package.json",
-            "ecosystem": "npm",
-            "package": "@<your-scope>/<your-package>",
-            "dist-tag": "next",
-            "exclude": "sdk/typescript/node_modules"
-          },
-          {
-            "name": "java",
-            "working-directory": "sdk/java",
-            "build-command": "mise run client:java",
-            "version-command": "yq '.info.version' ../../api/openapi.yaml; sed -n 's/^version=//p' gradle.properties | grep .",
-            "ecosystem": "gradle",
-            "package": "<your-group>:<your-artifact>",
-            "gradle-task": "publishMavenPublicationToGarRepository",
-            "gradle-version-property": "pkgVersion"
-          }
-        ]
+        - name: go
+          working-directory: sdk/go
+          build-command: mise run client:go
+          check-command: mise run client:go:check
+          version-command: yq '.info.version' ../../api/openapi.yaml; grep . VERSION
+          tag-prefix: clients/go/v
+        - name: typescript
+          working-directory: sdk/typescript
+          build-command: mise run client:typescript
+          check-command: mise run client:typescript:check
+          version-command: yq '.info.version' ../../api/openapi.yaml; jq -r '.version' package.json
+          ecosystem: npm
+          package: '@<your-scope>/<your-package>'
+          dist-tag: next
+          exclude: sdk/typescript/node_modules
+        - name: java
+          working-directory: sdk/java
+          build-command: mise run client:java
+          version-command: yq '.info.version' ../../api/openapi.yaml; sed -n 's/^version=//p' gradle.properties | grep .
+          ecosystem: gradle
+          package: '<your-group>:<your-artifact>'
+          gradle-task: publishMavenPublicationToGarRepository
+          gradle-version-property: pkgVersion
       # optional: install the tools of the repository's mise configuration, default: true
       mise: false
       # optional: version of a release, for all clients, default: none, a build that writes no version
