@@ -257,7 +257,7 @@ This workflow runs on `pull_request_target` and `issue_comment` so fork PRs rece
 
 > **Prerequisite (public repositories):** GitHub [blocks `pull_request_target` by default in affected public repositories](https://blog.github.com/changelog/2026-12-02-github-actions-will-block-pull-request-target-by-default-in-affected-public-repo/). Ensure an Actions event policy explicitly allows `pull_request_target` for `.github/workflows/cla.yml`.
 >
-> **Note:** Calling this reusable workflow reports the check as `CLAssistant / CLAssistant` (`<caller-job> / <called-job>`).
+> **Note:** Calling this reusable workflow reports the check as `CLAAssistant / CLAAssistant` (`<caller-job> / <called-job>`).
 
 ```yml
 name: "CLA Assistant"
@@ -271,7 +271,7 @@ on:
     types: [opened, closed, reopened, synchronize]
 
 jobs:
-  CLAssistant:
+  CLAAssistant:
     uses: Staffbase/gha-workflows/.github/workflows/template_cla.yml@0000000000000000000000000000000000000000 # unreleased
     permissions:
       actions: write

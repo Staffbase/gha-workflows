@@ -30,7 +30,7 @@ on:
         default: true
 
 jobs:
-  CLAssistant:
+  CLAAssistant:
     if: >-
       (github.event.issue.pull_request && (
         contains(github.event.comment.body, 'recheck') ||
@@ -66,7 +66,7 @@ jobs:
           fi
 
       - name: CLA Assistant
-        uses: iainmcgin/cla-github-action@0d27e5a16278d4adb6b0c4b92f08ad27b0a21dc8 # v3.2.0
+        uses: Staffbase/cla-github-action@44ab77aaca4cd59c9c0b95ff75b455d57f000812 # master (PR #2)
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:
