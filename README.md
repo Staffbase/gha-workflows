@@ -248,6 +248,50 @@ jobs:
 
 </details>
 
+### CLA Assistant
+
+<details>
+<summary>The action enforces Contributor License Agreement (CLA) signing on pull requests.</summary>
+
+This workflow runs on `pull_request_target` and `issue_comment` so fork PRs receive a token that can comment, update checks, store signatures on the signatures branch, and rerun the check after signing. It never checks out or executes pull request code.
+
+> **Prerequisite (public repositories):** GitHub [blocks `pull_request_target` by default in affected public repositories](https://blog.github.com/changelog/2026-12-02-github-actions-will-block-pull-request-target-by-default-in-affected-public-repo/). Ensure an Actions event policy explicitly allows `pull_request_target` for `.github/workflows/cla.yml`.
+>
+> **Note:** Calling this reusable workflow reports the check as `CLAAssistant / CLAAssistant` (`<caller-job> / <called-job>`).
+
+```yml
+name: "CLA Assistant"
+
+permissions: {}
+
+on:
+  issue_comment:
+    types: [created]
+  pull_request_target:
+    types: [opened, closed, reopened, synchronize, edited]
+
+jobs:
+  CLAAssistant:
+    uses: Staffbase/gha-workflows/.github/workflows/template_cla.yml@0000000000000000000000000000000000000000 # unreleased
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+    with:
+      # optional: comma-separated extra logins or patterns appended to the default AI/bot allowlist (default: "")
+      allowlist: 'maintainer1,maintainer2'
+      # optional: unprotected branch where CLA signatures are stored (default: signatures)
+      branch: 'cla-signatures'
+      # optional: path to the CLA signatures JSON file on the signatures branch (default: signatures/version1/cla.json)
+      path-to-signatures: 'signatures/version2/cla.json'
+      # optional: URL to the CLA document (default: CLA.md on the repository's default branch)
+      path-to-document: 'https://github.com/example/repo/blob/main/docs/CLA.md'
+      # optional: fail if the PR opener is not an author or co-author of any commit in the PR (default: true)
+      require-opener-as-author: false
+```
+
+</details>
+
 ### Find Flaky Tests
 
 <details>
