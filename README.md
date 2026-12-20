@@ -268,7 +268,7 @@ on:
   issue_comment:
     types: [created]
   pull_request_target:
-    types: [opened, closed, reopened, synchronize]
+    types: [opened, closed, reopened, synchronize, edited]
 
 jobs:
   CLAAssistant:

@@ -73,5 +73,5 @@ jobs:
           path-to-signatures: ${{ inputs.path-to-signatures }}
           path-to-document: ${{ inputs.path-to-document || format('https://github.com/{0}/blob/{1}/CLA.md', github.repository, github.event.repository.default_branch) }}
           branch: ${{ inputs.branch }}
-          allowlist: ${{ inputs.allowlist != '' && format('{0},noreply@anthropic.com,noreply@opencode.ai,copilot@noreply.github.com,*[bot]', inputs.allowlist) || 'noreply@anthropic.com,noreply@opencode.ai,copilot@noreply.github.com,*[bot]' }}
+          allowlist: ${{ inputs.allowlist != '' && format('{0},Copilot,noreply@anthropic.com,noreply@opencode.ai,copilot@noreply.github.com,*[bot]', inputs.allowlist) || 'Copilot,noreply@anthropic.com,noreply@opencode.ai,copilot@noreply.github.com,*[bot]' }}
           require-opener-as-author: ${{ inputs.require-opener-as-author }}
