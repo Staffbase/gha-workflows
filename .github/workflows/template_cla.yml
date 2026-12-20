@@ -1,0 +1,69 @@
+name: CLA Assistant
+
+on:
+  workflow_call:
+    inputs:
+      allowlist:
+        description: Comma-separated extra logins or patterns appended to the default AI/bot allowlist
+        required: false
+        type: string
+        default: ""
+      branch:
+        description: Unprotected branch where CLA signatures are stored
+        required: false
+        type: string
+        default: "signatures"
+      path-to-signatures:
+        description: Path to the CLA signatures JSON file on the signatures branch
+        required: false
+        type: string
+        default: "signatures/version1/cla.json"
+      path-to-document:
+        description: URL to the CLA document (defaults to CLA.md on the repository's default branch)
+        required: false
+        type: string
+        default: ""
+
+jobs:
+  CLAssistant:
+    if: >-
+      (github.event.issue.pull_request && (
+        github.event.comment.body == 'recheck' ||
+        github.event.comment.body == 'I have read the CLA Document and I hereby sign the CLA'
+      )) || github.event_name == 'pull_request_target'
+    runs-on: ubuntu-slim
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+    # Signatures are committed to one branch; serialize runs so concurrent signings cannot race.
+    # queue: max keeps waiting runs instead of cancelling an older signing comment.
+    concurrency:
+      group: cla-signatures
+      cancel-in-progress: false
+      queue: max
+    steps:
+      # The action commits signatures to the target branch but does not create it if missing.
+      - name: Ensure signatures branch exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          SIG_BRANCH: ${{ inputs.branch }}
+        run: |
+          if ! gh api "repos/$REPO/branches/$SIG_BRANCH" --silent 2>/dev/null; then
+            sha=$(gh api "repos/$REPO/git/ref/heads/$DEFAULT_BRANCH" --jq .object.sha)
+            # A concurrent run may have created it in the meantime.
+            gh api "repos/$REPO/git/refs" -f "ref=refs/heads/$SIG_BRANCH" -f "sha=$sha" --silent \
+              || gh api "repos/$REPO/branches/$SIG_BRANCH" --silent
+          fi
+
+      - name: CLA Assistant
+        uses: iainmcgin/cla-github-action@0d27e5a16278d4adb6b0c4b92f08ad27b0a21dc8 # v3.2.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          path-to-signatures: ${{ inputs.path-to-signatures }}
+          path-to-document: ${{ inputs.path-to-document || format('https://github.com/{0}/blob/{1}/CLA.md', github.repository, github.event.repository.default_branch) }}
+          branch: ${{ inputs.branch }}
+          allowlist: ${{ inputs.allowlist != '' && format('{0},noreply@anthropic.com,noreply@opencode.ai,copilot@noreply.github.com,*[bot]', inputs.allowlist) || 'noreply@anthropic.com,noreply@opencode.ai,copilot@noreply.github.com,*[bot]' }}
