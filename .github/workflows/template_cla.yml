@@ -66,7 +66,7 @@ jobs:
           fi
 
       - name: CLA Assistant
-        uses: Staffbase/cla-github-action@e7da5722925f1b47988c43cc4a97332724542a21 # v3.3.0
+        uses: Staffbase/cla-github-action@bcddf31ba142e5e2b1603db5b8697d7141d7bc54 # v3.4.0
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:
