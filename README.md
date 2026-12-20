@@ -255,6 +255,8 @@ jobs:
 
 This workflow runs on `pull_request_target` and `issue_comment` so fork PRs receive a token that can comment, update checks, store signatures on the signatures branch, and rerun the check after signing. It never checks out or executes pull request code.
 
+> **Prerequisite (public repositories):** GitHub [blocks `pull_request_target` by default in affected public repositories](https://blog.github.com/changelog/2026-12-02-github-actions-will-block-pull-request-target-by-default-in-affected-public-repo/). Ensure an Actions event policy explicitly allows `pull_request_target` for `.github/workflows/cla.yml`.
+>
 > **Note:** Calling this reusable workflow reports the check as `CLAssistant / CLAssistant` (`<caller-job> / <called-job>`).
 
 ```yml
@@ -284,6 +286,8 @@ jobs:
       path-to-signatures: 'signatures/version2/cla.json'
       # optional: URL to the CLA document (default: CLA.md on the repository's default branch)
       path-to-document: 'https://github.com/example/repo/blob/main/docs/CLA.md'
+      # optional: fail if the PR opener is not an author or co-author of any commit in the PR (default: true)
+      require-opener-as-author: false
 ```
 
 </details>

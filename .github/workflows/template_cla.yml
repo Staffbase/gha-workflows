@@ -23,13 +23,18 @@ on:
         required: false
         type: string
         default: ""
+      require-opener-as-author:
+        description: Fail if the PR opener is not listed as an author or co-author of any commit in the PR
+        required: false
+        type: boolean
+        default: true
 
 jobs:
   CLAssistant:
     if: >-
       (github.event.issue.pull_request && (
-        github.event.comment.body == 'recheck' ||
-        github.event.comment.body == 'I have read the CLA Document and I hereby sign the CLA'
+        contains(github.event.comment.body, 'recheck') ||
+        contains(github.event.comment.body, 'I have read the CLA Document and I hereby sign the CLA')
       )) || github.event_name == 'pull_request_target'
     runs-on: ubuntu-slim
     permissions:
@@ -51,11 +56,13 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           SIG_BRANCH: ${{ inputs.branch }}
         run: |
-          if ! gh api "repos/$REPO/branches/$SIG_BRANCH" --silent 2>/dev/null; then
-            sha=$(gh api "repos/$REPO/git/ref/heads/$DEFAULT_BRANCH" --jq .object.sha)
+          encoded_sig_branch=$(jq -rn --arg branch "$SIG_BRANCH" '$branch | @uri')
+          if ! gh api "repos/$REPO/branches/$encoded_sig_branch" --silent 2>/dev/null; then
+            encoded_default_branch=$(jq -rn --arg branch "$DEFAULT_BRANCH" '$branch | @uri')
+            sha=$(gh api "repos/$REPO/git/ref/heads/$encoded_default_branch" --jq .object.sha)
             # A concurrent run may have created it in the meantime.
             gh api "repos/$REPO/git/refs" -f "ref=refs/heads/$SIG_BRANCH" -f "sha=$sha" --silent \
-              || gh api "repos/$REPO/branches/$SIG_BRANCH" --silent
+              || gh api "repos/$REPO/branches/$encoded_sig_branch" --silent
           fi
 
       - name: CLA Assistant
@@ -67,3 +74,4 @@ jobs:
           path-to-document: ${{ inputs.path-to-document || format('https://github.com/{0}/blob/{1}/CLA.md', github.repository, github.event.repository.default_branch) }}
           branch: ${{ inputs.branch }}
           allowlist: ${{ inputs.allowlist != '' && format('{0},noreply@anthropic.com,noreply@opencode.ai,copilot@noreply.github.com,*[bot]', inputs.allowlist) || 'noreply@anthropic.com,noreply@opencode.ai,copilot@noreply.github.com,*[bot]' }}
+          require-opener-as-author: ${{ inputs.require-opener-as-author }}
