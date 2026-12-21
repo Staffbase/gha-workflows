@@ -9,7 +9,7 @@ on:
 
 jobs:
   yamllint:
-    uses: Staffbase/gha-workflows/.github/workflows/template_yaml.yml@dd390f98086421acec3b7e3eb5b2508c4072cfc2 # v20.6.0
+    uses: Staffbase/gha-workflows/.github/workflows/template_yaml.yml@7a9993c3ebcc73857f3fc05b03014be6f7407230 # v20.9.0
     permissions:
       contents: read
       checks: write
