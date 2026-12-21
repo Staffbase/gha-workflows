@@ -14,6 +14,11 @@ on:
         default: false
         required: false
         type: boolean
+      publish-dependabot:
+        description: "Publish the release when the pushed commit is a merged Dependabot pull request. Any other push only updates the draft. The release ends at that commit, unless commitish is set."
+        default: false
+        required: false
+        type: boolean
       tag:
         required: false
         type: string
@@ -68,15 +73,33 @@ jobs:
           client-id: ${{ secrets.client_id }}
           private-key: ${{ secrets.private_key }}
 
+      # The author of a commit is free text, and a merge commit has the author of whoever merged.
+      # So the pull request that the pushed commit merged is asked who opened it.
+      - name: Find Dependabot Pull Request
+        id: dependabot
+        if: ${{ inputs.publish-dependabot && github.event_name == 'push' }}
+        env:
+          GH_TOKEN: ${{ steps.get_token.outputs.token || secrets.token || github.token }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          merged=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${COMMIT}/pulls" \
+            --jq '[.[] | select(.merged_at != null and .merge_commit_sha == env.COMMIT and .user.login == "dependabot[bot]")] | length')
+          if [[ "$merged" -gt 0 ]]; then
+            echo "merged=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Update Release
         uses: release-drafter/release-drafter@d1a19e60e81a7e650d00a7de9277f87e439117ea # v7.11.0
         with:
           token: ${{ steps.get_token.outputs.token || secrets.token || github.token }}
           config-name: ${{ inputs.config-name }}
           name: ${{ inputs.name }}
-          publish: ${{ inputs.publish }}
+          publish: ${{ inputs.publish || steps.dependabot.outputs.merged == 'true' }}
           tag: ${{ inputs.tag }}
           version: ${{ inputs.version }}
           prerelease: ${{ inputs.prerelease }}
           prerelease-identifier: ${{ inputs.prerelease-identifier }}
-          commitish: ${{ inputs.commitish }}
+          # A release for Dependabot ends at the commit of its run, unless the caller names a commitish.
+          # With the tip of the branch, the first of several merges in a row would release them all and
+          # the runs queued behind it would each publish a release without changes.
+          commitish: ${{ inputs.commitish || (steps.dependabot.outputs.merged == 'true' && github.sha) || '' }}
