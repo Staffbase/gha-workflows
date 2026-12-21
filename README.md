@@ -248,6 +248,114 @@ jobs:
 
 </details>
 
+### CI
+
+<details>
+<summary>The action can be used to lint, test and build the services of a repository with commands the repository names itself.</summary>
+
+Every block is off unless its input is given, and the value of `lint`, `test` and `build` is the command to run. A block runs once per service, in the service's path. `jobs` adds jobs with names of their own. The workflow fails when nothing is enabled.
+
+A command can be replaced by a YAML map with `run` and any of `tools`, `prepare`, `runs-on`, `timeout-minutes`, `working-directory` and `env`, which override the values of the same name for that job only.
+
+Each job installs its `tools`, gets read access to Google Artifact Registry (the token reaches npm and Gradle as `NODE_AUTH_TOKEN` and `ORG_GRADLE_PROJECT_garPassword`), runs `prepare` in the repository root and then its command. A tool takes its version from the repository (`go.mod`, `.nvmrc`, `packageManager`, ...) or from `<tool>@<version>`, never "latest".
+
+`sonar` adds the static analysis: one SonarCloud scan of the repository, as `ci / sonar`, once every job passed. The repository holds a `sonar-project.properties`, and the token comes from the `sonar-token` secret, or from `SONARCLOUD_TOKEN` with `secrets: inherit`. `coverage` is the file name of the coverage reports the jobs write: every job hands them to the scan, at the path they were written to, which is the path `sonar-project.properties` names. The scan is left out for a merge group and for a pull request that gets no secrets (a fork, Dependabot); anywhere else a missing token fails it. The quality gate is reported by the check of SonarCloud itself. The workflow has to run for pushes to the default branch as well, which is what SonarCloud compares a pull request with.
+
+`clients` adds the clients of the repository to a pull request, as the YAML list the Client Build template takes. Without the label `clients` each client runs its `check-command`: are its committed sources still what the spec gives? With the label every client is built and published as `<version in its sources>-<sha>`, again on every push while the label is on. No version is written and nothing is tagged: the builds of the main branch and the releases come from the CD template. To build right when the label is set, the caller lets that one label event through, as the example does; any other label starts no CI. The calling job must grant `contents: write` then, which the Client Build template needs for its release jobs.
+
+The checks are named after the calling job: `ci / lint (api)`, `ci / test-integration`, and `ci / done`, which fails unless every job, the scan and the clients passed and never reports as skipped. Require `ci / done` in a ruleset. The calling job must grant `id-token: write` unless `artifact-registry` is `false`.
+
+```yml
+name: CI
+
+permissions: {}
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  merge_group:
+  push:
+    branches:
+      - main
+
+jobs:
+  ci:
+    # of the label events only the one that sets the label clients: it builds the clients
+    if: github.event.action != 'labeled' || github.event.label.name == 'clients'
+    uses: Staffbase/gha-workflows/.github/workflows/template_ci.yml@7a9993c3ebcc73857f3fc05b03014be6f7407230 # v20.9.0
+    permissions:
+      # write only with clients; read otherwise
+      contents: write
+      id-token: write
+    with:
+      # optional: services of the repository; lint, test and build run once per service, in its path (default: one service in the repository root)
+      services: |
+        - name: api
+          path: services/api
+        - name: worker
+          path: services/worker
+      # optional: tools every job installs, any of mise, go, node, pnpm, bun, java, gradle (default: none)
+      tools: go, mise
+      # optional: command every job runs in the repository root before its own (default: none)
+      prepare: mise run generate
+      # optional: command that lints one service (default: off)
+      lint: golangci-lint run ./...
+      # optional: command that tests one service, here in the long form (default: off)
+      test: |
+        run: go test -race -coverprofile=coverage.out ./...
+        runs-on: ubuntu-24.04-arm
+        timeout-minutes: 30
+        env:
+          GOFLAGS: -mod=readonly
+      # optional: command that builds one service (default: off)
+      build: go build ./...
+      # optional: extra jobs, each run once, in the repository root unless it sets working-directory (default: none)
+      jobs: |
+        test-integration:
+          run: go test -tags=it ./...
+          prepare: docker compose up -d --wait
+        test-client:
+          run: pnpm test
+          tools: node@22, pnpm
+          working-directory: client/typescript
+      # optional: runner of every job unless it names its own (default: ubuntu-26.04)
+      runs-on: ubuntu-24.04
+      # optional: timeout of every job unless it names its own (default: 15)
+      timeout-minutes: 20
+      # optional: give every job read access to Google Artifact Registry (default: true)
+      artifact-registry: false
+      # optional: run the SonarCloud scan once the jobs passed (default: false)
+      sonar: true
+      # optional: file name of the coverage reports the jobs hand to the scan (default: none)
+      coverage: coverage.out
+      # optional: the clients of the repository, as the YAML list the Client Build template takes;
+      # checked on every pull request, built and published with the label clients (default: none)
+      # each command is a task of the repository, see docs/client-build/tasks.md
+      clients: |
+        - name: go
+          working-directory: sdk/go
+          build-command: mise run client:go
+          check-command: mise run client:go:check
+          version-command: mise run client:go:version
+        - name: typescript
+          working-directory: sdk/typescript
+          build-command: mise run client:typescript
+          check-command: mise run client:typescript:check
+          version-command: mise run client:typescript:version
+          ecosystem: npm
+    secrets:
+      # optional: client id of the GitHub App, for the client builds (default: the STAFFBASE_ACTIONS_CLIENT_ID variable)
+      client-id: ${{ <your-client-id> }}
+      # optional: private key of the GitHub App, for the client builds (default: the STAFFBASE_ACTIONS_PRIVATE_KEY secret, which needs secrets: inherit)
+      private-key: ${{ <your-private-key> }}
+      # optional: GOPROXY for every job
+      goproxy: ${{ <your-goproxy> }}
+      # optional: token of SonarCloud (default: the SONARCLOUD_TOKEN secret, which needs secrets: inherit)
+      sonar-token: ${{ <your-sonar-token> }}
+```
+
+</details>
+
 ### Find Flaky Tests
 
 <details>
@@ -891,6 +999,55 @@ jobs:
       # GitHub App is required because GITHUB_TOKEN will not trigger new actions
       client-id: ${{ <your-client-id> }}
       private-key: ${{ <your-private-key> }}
+```
+
+</details>
+
+### Tool Runner
+
+<details>
+<summary>The action can be used to run one command in a job that has the tools of the repository installed.</summary>
+
+The job installs `tools`, gets read access to Google Artifact Registry, runs `prepare` in the repository root and then `run` in `working-directory`. It is the job the CI template runs for each of its blocks, for a job that needs triggers or a place of its own. The calling job must grant `id-token: write` unless `artifact-registry` is `false`.
+
+```yml
+name: E2E
+
+permissions: {}
+
+on:
+  pull_request:
+    types: [labeled, synchronize]
+
+jobs:
+  e2e:
+    if: contains(github.event.pull_request.labels.*.name, 'e2e')
+    uses: Staffbase/gha-workflows/.github/workflows/template_tool_runner.yml@7a9993c3ebcc73857f3fc05b03014be6f7407230 # v20.9.0
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      # command the job runs, in working-directory
+      run: pnpm test:e2e
+      # optional: tools to install, any of mise, go, node, pnpm, bun, java, gradle (default: none)
+      tools: node@22, pnpm
+      # optional: command that runs in the repository root before run (default: none)
+      prepare: docker compose up -d --wait
+      # optional: directory run is executed in (default: .)
+      working-directory: e2e
+      # optional: environment variables for prepare and run, one NAME=value per line (default: none)
+      env: |
+        BASE_URL=http://localhost:8080
+        RETRIES=2
+      # optional: runner of the job (default: ubuntu-26.04)
+      runs-on: ubuntu-24.04
+      # optional: timeout of the job in minutes (default: 15)
+      timeout-minutes: 30
+      # optional: give the job read access to Google Artifact Registry (default: true)
+      artifact-registry: false
+    secrets:
+      # optional: GOPROXY for the job
+      goproxy: ${{ <your-goproxy> }}
 ```
 
 </details>
