@@ -248,6 +248,131 @@ jobs:
 
 </details>
 
+### Client Build
+
+<details>
+<summary>The action builds and publishes API clients generated from OpenAPI/AsyncAPI specs.</summary>
+
+One call builds all clients of a repository: `clients` lists them, and each entry names the directory of the client and its commands. The workflow knows no language, assumes no layout and derives no version. How a client is checked, generated, built and tested is one command of its repository: a mise task, a script, a make target. The workflow does not look inside.
+
+Each of the three flows has a page of its own, step by step: [pull request (dev)](docs/client-build/dev.md), [main](docs/client-build/main.md) and [release](docs/client-build/release.md). The commands of a client, as mise tasks of its repository, are on a fourth: [tasks](docs/client-build/tasks.md).
+
+The jobs of a run, in this order:
+
+| Job | Runs | What it does |
+| --- | ---- | ------------ |
+| Check Client, one per client | a pull request without the `dev-label` | Runs the `check-command` of the client. Nothing is published. |
+| Build Client, one per client | a pull request with the `dev-label`, and every other event | Runs the `build-command` and saves what it built. A release first asks whether the tag of the client is on the remote: then the client is out and nothing is built. Holds no token that can publish or push. |
+| Clients Ready | after the builds | Are all clients built? If one is missing, nothing below runs. |
+| Publish Client, one per client | when all clients are built | Publishes the client from what its build saved, and tags a release. Builds nothing again. A release first asks the tag of the client: when it is there, the client is out and nothing is published again. |
+| Land Clients | a release, last | Brings the commits the release made onto `release-branch`, all with one push. |
+
+The publish is all clients or none. The spec has one version, and it must not be out for one client and missing for another because that client failed to build.
+
+What the commands have to do:
+
+1. `build-command` runs in the working directory, with the tools of the mise configuration and read access to Artifact Registry. It sees `VERSION`, `SHA` and `RELEASE` (`true` or `false`).
+2. A build that is no release has to leave the checkout as its commit has it, files that git ignores aside. Generated sources that are committed and out of date fail the build: run the command and commit the result in the pull request. Such a build commits nothing.
+3. A release runs the command once, with `RELEASE=true`, where the command writes the version itself. What it changed is committed on top of the release commit. It is not run as any other build first: step 2 was asked of the pull request and of every commit of the branch, so release commits whose builds are green.
+4. `check-command` is what a pull request runs that did not ask for a build: it answers whether the committed sources of the client are still what the spec gives. It runs under the rule of step 2, so it fails by its exit code or by the files it left changed. A client without one is not checked.
+
+Only a release writes a new version. Its command writes `VERSION` into the sources, into `info.version` of the spec and into a file of the client, and that commit lands on the branch. Every other build reads the version from there with `version-command`, which prints it once for every place it is kept in, and adds its commit. The places have to agree, and a release cannot do without the `version-command`. The [release page](docs/client-build/release.md#how-the-version-and-the-command-look) shows how the version, the command and the version command look.
+
+The client has a tag of its own, next to the tag of the release, for three reasons. The release tag exists before the client is built, so it cannot name what the build changes: the version the release writes into the sources, or the `/v2` a Go module path needs from major version 2 on, which nobody can write before the version is known. Go finds a module in a subdirectory only through a tag `<directory>/v<version>`; for a Go client that tag is the publish. And the tag comes last, after the publish, so it records that the version is out: a release that failed halfway has no tag, and a rerun asks for the tag before it builds. A client whose tag is there is out, and is neither built nor published nor tagged again. The tag of a client must not be the tag the release was started from: a client in the repository root, whose tag is `v<version>` by default, gets a `tag-prefix` of its own, for example `client/v`.
+
+| Build | `version` | Version of the client | Tag |
+| ----- | --------- | --------------------- | --- |
+| pull request with the `dev-label` | empty | `<version in the sources>-<short sha>`, like `1.5.0-3f2a9c1` | none |
+| push to a branch | empty | `<version in the sources>-<short sha>` | none |
+| release | set by the caller | the input, like `1.5.0`, which the release writes into the sources | `<working-directory>/v<version>` |
+
+A build that is no release goes to the npm dist-tag `dev`. A release without a `dist-tag` goes to `latest`; a prerelease like `1.4.0-rc.1` has to name its `dist-tag`, or the publish fails before it starts. A client with an `ecosystem` needs a `version-command`: it is published as the version its sources hold plus the commit, and without the command its build fails before it starts.
+
+What a build left goes from its job to the publish job as a workflow artifact: the files git ignores, and for a release the commit it made. Everybody who can read the repository can download an artifact. So nothing of `.git` is saved, and none of `.npmrc`, `.netrc`, `.env`, `.env.*` and `gha-creds-*.json`. A build that writes a secret into another ignored file has to name that file in `exclude`, which also keeps out what the publish does not need, like `node_modules`.
+
+`fail-on-error` decides what a failing client does to the calling workflow. With `true`, the default, the workflow fails and jobs that need it do not run. With `false` the workflow goes on, for example to deploy the service; the job of the client still shows as failed and the job summary and a warning name the step that failed. Either way no client is published unless all of them are built.
+
+The calling job needs `contents: write` for the tags of the clients and the commits of a release, and `id-token: write` for Artifact Registry. A protected release branch takes the commits of a release only from an identity that may bypass the protection: pass the credentials of such a GitHub App as `client-id` and `private-key`.
+
+```yml
+name: Clients
+
+permissions: {}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release the clients at this version, for example 1.6.0. Empty builds the ref.'
+        required: false
+        type: string
+  pull_request:
+    types: [opened, reopened, labeled, synchronize]
+  push:
+    branches: [main]
+
+jobs:
+  clients:
+    uses: Staffbase/gha-workflows/.github/workflows/template_client_build.yml@7a9993c3ebcc73857f3fc05b03014be6f7407230 # unreleased
+    permissions:
+      contents: write
+      id-token: write
+    with:
+      # the clients of the repository, one entry each. name, working-directory and build-command are required.
+      # optional per client: check-command (default: none, the client is not checked),
+      # version-command (default: none; a release needs it, and so does a client with an ecosystem),
+      # ecosystem: npm or gradle (default: none, nothing is published), package (default: the name in package.json for npm, none for gradle),
+      # dist-tag (default: dev for a build that is no release, npm's own choice for a release), gradle-task (default: publish),
+      # gradle-version-property (default: version), tag-prefix (default: <working-directory>/v), exclude (default: none)
+      # a value that starts with @ or holds a colon and a space is put in quotes, as YAML asks
+      clients: |
+        - name: go
+          working-directory: sdk/go
+          build-command: mise run client:go
+          check-command: mise run client:go:check
+          version-command: mise run client:go:version
+          tag-prefix: clients/go/v
+        - name: typescript
+          working-directory: sdk/typescript
+          build-command: mise run client:typescript
+          check-command: mise run client:typescript:check
+          version-command: mise run client:typescript:version
+          ecosystem: npm
+          package: '@<your-scope>/<your-package>'
+          dist-tag: next
+          exclude: sdk/typescript/node_modules
+        - name: java
+          working-directory: sdk/java
+          build-command: mise run client:java
+          version-command: mise run client:java:version
+          ecosystem: gradle
+          package: '<your-group>:<your-artifact>'
+          gradle-task: publishMavenPublicationToGarRepository
+          gradle-version-property: pkgVersion
+      # optional: install the tools of the repository's mise configuration, default: true
+      mise: false
+      # optional: version of a release, for all clients, default: none, a build that writes no version
+      version: ${{ inputs.version }}
+      # optional: branch the commits of a release are brought to, default: the default branch
+      release-branch: release-1.x
+      # optional: fail the workflow when a client fails, default: true
+      fail-on-error: false
+      # optional: pull request label that asks for a build and a publish, default: clients
+      dev-label: client-build
+      # optional: service account that reads Artifact Registry, default: github-artifact-reader@global-iam-436113.iam.gserviceaccount.com
+      service-account: github-artifact-reader@global-iam-436113.iam.gserviceaccount.com
+      # optional: GONOSUMDB for commands that resolve Go modules, default: none
+      gonosumdb: github.com/<your-org>/*
+    secrets:
+      # optional: GitHub App, so the commits of a release get onto a protected branch
+      client-id: ${{ <your-client-id> }}
+      private-key: ${{ <your-private-key> }}
+      # optional: GOPROXY for commands that resolve Go modules
+      goproxy: ${{ <your-goproxy> }}
+```
+
+</details>
+
 ### Find Flaky Tests
 
 <details>
