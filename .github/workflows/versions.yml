@@ -27,7 +27,7 @@ jobs:
           sed -i -E "s|(Staffbase/gha-workflows/[^@]+@)[a-f0-9]{40} # unreleased|\1${{ steps.get_sha.outputs.sha }} # ${{ github.ref_name }}|g" $files
 
       - name: Get App Token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         id: get_token
         with:
           client-id: ${{ vars.STAFFBASE_ACTIONS_CLIENT_ID }}
