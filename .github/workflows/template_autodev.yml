@@ -2,6 +2,11 @@ name: Autodev
 on:
   workflow_call:
     inputs:
+      allow_dependabot:
+        description: Also run for events triggered by Dependabot. The secrets passed in must then also exist as Dependabot secrets.
+        default: false
+        required: false
+        type: boolean
       base:
         default: 'main'
         required: false
@@ -68,8 +73,8 @@ jobs:
     permissions:
       contents: read
 
-    # check to not trigger if dependabot did something or PR was closed or label is not the configured dev label
-    if: github.actor != 'dependabot[bot]' && (github.event_name == 'push' || github.event.label.name == inputs.label || github.event.action == 'closed')
+    # skip Dependabot events unless allow_dependabot is set; run on push, closed PRs and changes of the dev label
+    if: (inputs.allow_dependabot || github.actor != 'dependabot[bot]') && (github.event_name == 'push' || github.event.label.name == inputs.label || github.event.action == 'closed')
 
     env:
       USING_APP_CREDENTIALS: ${{ secrets.client_id != '' && secrets.private_key != '' }}
